@@ -107,6 +107,7 @@ IMAGES = {
     "icon_reactor": ("game ability icon, square, a glowing green reactor core", "sprite", 96),
     "icon_flame": ("game ability icon, square, a jet of flamethrower fire", "sprite", 96),
     "icon_sticky": ("game ability icon, square, a round sticky bomb with a blinking red light", "sprite", 96),
+    "icon_molotov": ("game ability icon, square, a glass bottle molotov cocktail with a burning rag in its neck, orange flames", "sprite", 96),
     "icon_barrel": ("game ability icon, square, a red explosive fuel barrel with a flame hazard pictogram, no text, no letters, no words on the barrel", "sprite", 96),
     "icon_jet": ("game ability icon, square, a boot rocket jumping with an explosion under it", "sprite", 96),
     "icon_fireworks": ("game ability icon, square, fireworks rockets bursting", "sprite", 96),
