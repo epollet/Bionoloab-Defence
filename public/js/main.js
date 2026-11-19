@@ -20,6 +20,7 @@ const CLASS_INFO = {
   alchemist: { name: 'Alchimiste', role: 'Combos chimiques', desc: 'Lance des fioles rouges, bleues ou vertes (clic droit pour changer). Deux couleurs qui se touchent réagissent : vapeur explosive, gel collant, nuage acide… et les trois ensemble, une réaction en chaîne.' },
   geneticist: { name: 'Généticien', role: 'Marionnettiste', desc: 'Sa seringue reprogramme les larves affaiblies (< 30 % PV) qui combattent alors pour vous. Marque les cibles, fait muter vos larves en brutes, les clone et attire l\'essaim avec des phéromones.' },
   pharma: { name: 'Pharmacologue', role: 'Soutien à distance', desc: 'Tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant (clic droit pour changer). Deux produits = cocktail, trois = overdose ! Antidote, nuage de dispersion et sérum expérimental.' },
+  manager: { name: 'Gérant de laboratoire', role: 'Commandement (unique)', desc: 'Un seul joueur peut le prendre. Assis à son bureau (E), il passe en vue stratégique : il produit des soldats (points de recherche), les sélectionne et leur donne des ordres. Ses talents débloquent de nouveaux types de soldats et augmentent leur nombre.' },
   radio: { name: 'Radiologue', role: 'Émetteurs tactiques', desc: 'Pose jusqu\'à 3 émetteurs qui amplifient les dégâts, protègent les alliés ou brouillent les larves et les tours. Trois émetteurs en triangle doublent l\'effet à l\'intérieur. Surcharge pour un pic de puissance.' },
 };
 const PCOLORS = ['#ffd34d', '#4dd2ff', '#ff7ad9', '#7dff8a', '#ff9a4d', '#b78bff', '#ff5d5d', '#4dffd2'];
@@ -55,6 +56,7 @@ const CLASS_CATS = [
   ['⚔️ Dégâts', ['gunner', 'pyro', 'alchemist']],
   ['❄️ Contrôle', ['cryo', 'geneticist']],
   ['✚ Soutien & défense', ['healer', 'pharma', 'radio', 'engineer']],
+  ['👔 Commandement', ['manager']],
 ];
 function buildMenu() {
   const box = $('classes');
@@ -67,9 +69,11 @@ function buildMenu() {
     const row = sec.querySelector('.ccat-row');
     for (const k of list) {
       const d = document.createElement('div');
-      d.className = 'cls' + (k === S.selCls ? ' sel' : '');
-      d.innerHTML = `<img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><b>${CLASS_INFO[k].name}</b><small>${CLASS_INFO[k].role}</small>`;
-      d.onclick = () => { S.selCls = k; buildMenu(); };
+      const taken = k === 'manager' && (S.menuPlayers || []).some((q) => q.cls === 'manager');
+      if (taken && S.selCls === 'manager') S.selCls = 'gunner';
+      d.className = 'cls' + (k === S.selCls ? ' sel' : '') + (taken ? ' taken' : '');
+      d.innerHTML = `<img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><b>${CLASS_INFO[k].name}</b><small>${taken ? 'Déjà pris' : CLASS_INFO[k].role}</small>`;
+      d.onclick = () => { if (taken) return; S.selCls = k; buildMenu(); };
       row.appendChild(d);
     }
     box.appendChild(sec);
@@ -149,10 +153,11 @@ function send(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o
 function onMsg(m) {
   switch (m.t) {
     case 'hello':
+      S.menuPlayers = m.players; buildMenu();
       $('online').textContent = m.players.length ? `En ligne : ${m.players.map((p) => p.name).join(', ')} (${m.phase === 'play' ? 'partie en cours' : 'en préparation'})` : 'Aucun joueur connecté pour l\'instant';
       break;
     case 'init':
-      S.you = m.you; S.map = m.map; S.classes = m.classes; S.kinds = m.kinds; S.shopItems = m.shop;
+      S.you = m.you; S.map = m.map; S.classes = m.classes; S.kinds = m.kinds; S.shopItems = m.shop; S.unitDefs = m.units || [];
       S.snaps = []; S.projs.clear(); S.lobs = []; S.fx = []; S.decals = []; S.pred = null;
       prepareMap();
       $('menu').classList.add('hidden');
@@ -282,6 +287,7 @@ function handleEvent(e) {
       if (e.k === 'overdose') { burst(e.x, e.y, '#ffe14d', 12, 140); sfx.at('hurt', e.x, e.y); }
       if (e.k === 'sticky' || e.k === 'beacon' || e.k === 'barrel') sfx.at('build', e.x, e.y, 0.5);
       if (e.k === 'pheromone') sfx.at('emerge', e.x, e.y, 0.6);
+      if (e.k === 'rally') sfx.at('taunt', e.x, e.y, 0.5);
       S.fx.push({ ...e, k: 'fx_' + e.k, t0: now, d: 700 });
       if (e.k === 'dash') sfx.at('dash', e.x, e.y);
       if (e.k === 'taunt') sfx.at('taunt', e.x, e.y);
@@ -298,6 +304,8 @@ function handleEvent(e) {
     case 'gh': if (S.world) S.world.gateShake[e.i] = now + 160; S.gateHitT = now; break;
     case 'emerge': burst(e.x, e.y, '#7a6a3a', 10, 160); burst(e.x, e.y, '#c9e86a', 4, 120); S.fx.push({ k: 'ring', x: e.x, y: e.y, r: 40, c: '#a89060', t0: now, d: 400 }); sfx.at('emerge', e.x, e.y, 0.5, 120); break;
     case 'gf': { an('g' + e.i).fire = now; const g = S.lastSnap?.gd?.[e.i]; if (g) sfx.at('shoot', g[0], g[1], 0.25, 60); break; }
+    case 'order': (S.orders ||= []).push({ ...e, t0: now }); S.orders = S.orders.filter((o) => now - o.t0 < 800); break;
+    case 'ushot': an('u' + e.i).fire = now; { const u = S.lastSnap?.un?.find((q) => q[0] === e.i); if (u) sfx.at('shoot', u[2], u[3], 0.2, 60); } break;
     case 'ping': S.pings.push({ ...e, t0: now }); sfx.play('ping'); break;
     case 'snd': sfx.at(e.s, e.x, e.y, 1, 2500); break;
     case 'ann': announce(e.m, e.c, ['threat_up', 'gate_hit', 'explosion', 'tower_destroyed', 'boss_roar', 'defeat'].includes(e.s)); if (e.s) sfx.play(e.s, 0.8); break;
@@ -489,6 +497,7 @@ function updateMeHud() {
     el.querySelector('.cdt').textContent = cd > 0.05 && i > 0 ? (cd < 10 ? cd.toFixed(1) : Math.ceil(cd)) : '';
   }
   if (S.talentsOpen) renderTalents();
+  if (S.rts) renderRts();
 }
 
 // ------------------------------------------------------------------ talents
@@ -552,6 +561,85 @@ function renderShop() {
   }).join('');
   if (html !== S.shopHtml) { S.shopHtml = html; $('shopList').innerHTML = html; }
 }
+// ---------------------------------------------------------------- vue stratégique (Gérant)
+const UNIT_SPR = ['unit_rifle', 'unit_heavy', 'unit_cryo', 'unit_medic'];
+const UNIT_FALLBACK = [['class_gunner', 'saturate(.3) brightness(.9)'], ['class_tank', 'saturate(.4)'], ['class_cryo', 'saturate(.5)'], ['class_healer', 'saturate(.6)']];
+function nearSeat() {
+  const o = S.map?.office;
+  return !!(o && S.pred && Math.hypot(S.pred.x - o.seat[0], S.pred.y - o.seat[1]) < 90);
+}
+function drawUnit(u, x, y, now) {
+  const [uid, ut, , , ua, uhp, uown] = u;
+  const A = an('u' + uid);
+  const dx = A.lx === undefined ? 0 : x - A.lx, dy = A.ly === undefined ? 0 : y - A.ly;
+  A.lx = x; A.ly = y; A.ph = (A.ph || 0) + Math.hypot(dx, dy);
+  const moving = Math.hypot(dx, dy) > 0.3;
+  const H = 92 * CS();
+  const sel = S.rts && S.rts.sel.has(uid);
+  ctx.strokeStyle = sel ? '#7dff8a' : uown === S.you ? 'rgba(125,255,138,.45)' : 'rgba(200,220,255,.35)'; ctx.lineWidth = sel ? 3 : 2;
+  ctx.beginPath(); ctx.ellipse(x, y, H * 0.32, H * 0.12, 0, 0, 7); ctx.stroke();
+  let spr = UNIT_SPR[ut], filt;
+  if (!IMG[spr]) { [spr, filt] = UNIT_FALLBACK[ut]; }
+  const im = IMG[spr];
+  if (im) { const w = im.width * H / im.height, bob = moving ? Math.abs(Math.sin(A.ph / 14)) * 3 : 0; drawSprite(spr, x, y - bob, w, { flip: Math.cos(ua) < 0, filter: filt }); }
+  if (A.fire && now - A.fire < 80) { ctx.fillStyle = 'rgba(255,230,120,.9)'; ctx.beginPath(); ctx.arc(x + Math.cos(ua) * H * 0.45, y - H * 0.42 + Math.sin(ua) * 8, 5, 0, 7); ctx.fill(); }
+  hpBar(x, y - H - 6, 36, uhp / 100, '#7dff8a', 4);
+}
+function rtsPan(now) {
+  const R = S.rts, dt = Math.min(0.05, (now - (R.lt || now)) / 1000); R.lt = now;
+  let vx = ((S.keys & 8) ? 1 : 0) - ((S.keys & 2) ? 1 : 0), vy = ((S.keys & 4) ? 1 : 0) - ((S.keys & 1) ? 1 : 0);
+  if (S.mouse.x < 18) vx = -1; else if (S.mouse.x > VW - 18) vx = 1;
+  if (S.mouse.y < 18) vy = -1; else if (S.mouse.y > VH - 18) vy = 1;
+  const sp = 1100 / R.zoom;
+  R.cam.x = Math.max(0, Math.min(S.map.w, R.cam.x + vx * sp * dt));
+  R.cam.y = Math.max(0, Math.min(S.map.h, R.cam.y + vy * sp * dt));
+}
+function myUnits() { return (S.lastSnap?.un || []).filter((u) => u[6] === S.you); }
+function rtsMouseDown(e) {
+  if (e.button === 0) S.rts.drag = { x0: e.clientX, y0: e.clientY, add: e.shiftKey };
+  if (e.button === 2) {
+    const wm = screenToWorld(e.clientX, e.clientY);
+    const ids = [...S.rts.sel];
+    if (ids.length) send({ t: 'rts_order', ids, x: wm.x, y: wm.y, mode: e.shiftKey ? 'move' : 'amove' });
+    else { send({ t: 'rts_rally', x: wm.x, y: wm.y }); announce('Point de ralliement défini', '#7dff8a'); }
+  }
+}
+function rtsMouseUp(e) {
+  const d = S.rts.drag; S.rts.drag = null;
+  if (!d) return;
+  const a = screenToWorld(Math.min(d.x0, e.clientX), Math.min(d.y0, e.clientY)), b = screenToWorld(Math.max(d.x0, e.clientX), Math.max(d.y0, e.clientY));
+  if (!d.add) S.rts.sel.clear();
+  const mine = myUnits();
+  if (Math.abs(e.clientX - d.x0) < 6 && Math.abs(e.clientY - d.y0) < 6) {
+    const wm = screenToWorld(e.clientX, e.clientY);
+    const best = mine.reduce((acc, u) => { const dd = Math.hypot(u[2] - wm.x, u[3] - 25 - wm.y); return dd < (acc ? acc.d : 45 / Math.max(0.4, ZOOM)) ? { u, d: dd } : acc; }, null);
+    if (best) S.rts.sel.add(best.u[0]);
+  } else for (const u of mine) if (u[2] >= a.x && u[2] <= b.x && u[3] >= a.y && u[3] <= b.y) S.rts.sel.add(u[0]);
+  renderRts();
+}
+function rtsKey(e) {
+  if (e.code === 'KeyS') { send({ t: 'rts_order', ids: [...S.rts.sel], x: 0, y: 0, mode: 'hold' }); }
+  if (e.code === 'Space') { for (const u of myUnits()) S.rts.sel.add(u[0]); renderRts(); e.preventDefault(); }
+  if (e.code === 'KeyH') { S.rts.cam.x = S.map.lab[0]; S.rts.cam.y = S.map.lab[1]; }
+  const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
+  if (n >= 0 && S.unitDefs?.[n]) send({ t: 'rts_prod', u: S.unitDefs[n].id });
+}
+function renderRts() {
+  if (!S.rts || !S.unitDefs) return;
+  const me = S.me || {}, tal = me.tal || {}, cr = S.lastSnap?.cr || 0;
+  const q = me.q || [];
+  const cur = q.length ? S.unitDefs.find((d) => d.id === q[0]) : null;
+  const prog = cur ? Math.max(0, Math.min(1, 1 - (me.qt || 0) / cur.time)) : 0;
+  const html = `<div class="rts-head"><b>👔 Vue stratégique</b> · soldats ${me.nu ?? 0}/${me.cap ?? 6} · sélection ${S.rts.sel.size} · 🧪 ${cr}</div>
+    <div class="rts-prod">${S.unitDefs.map((d, i) => {
+      const locked = d.unlock && !tal[d.unlock];
+      return `<button data-u="${d.id}" ${locked || cr < d.cost ? 'disabled' : ''} title="${esc(d.name)}"><span class="k">${i + 1}</span><img src="assets/img/${d.icon}.png" onerror="this.style.visibility='hidden'"><b>${esc(d.name)}</b><small>${locked ? '🔒 talent requis' : `${d.cost} 🧪 · ${d.time} s`}</small></button>`;
+    }).join('')}</div>
+    <div class="rts-queue">${q.length ? `Production : <b>${esc(cur.name)}</b> <span class="bar"><i style="width:${prog * 100}%"></i></span> ${q.length > 1 ? '+' + (q.length - 1) + ' en file' : ''}` : 'Aucune production en cours'}</div>
+    <div class="rts-help">Clic gauche / cadre : sélection · Clic droit : ordre (Maj : déplacement sans combattre) · sans sélection : point de ralliement · S : tenir · Espace : tout sélectionner · H : base · ZQSD / bords : caméra · E : se lever</div>`;
+  if (html !== S.rtsHtml) { S.rtsHtml = html; $('rts').innerHTML = html; }
+}
+$('rts').addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-u]'); if (b && !b.disabled) { send({ t: 'rts_prod', u: b.dataset.u }); sfx.play('ui'); } e.stopPropagation(); });
 function toggleTalents(v = !S.talentsOpen) {
   S.talentsOpen = v;
   $('talents').classList.toggle('hidden', !v);
@@ -589,7 +677,8 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyG') send({ t: 'ping', x: wm.x, y: wm.y });
   if (e.code === 'KeyR') send({ t: 'giveup' });
   if (e.code === 'KeyF') send({ t: 'special' });
-  if (e.code === 'KeyE') { if (S.shopOpen) toggleShop(false); else if (nearVendor()) toggleShop(true); }
+  if (e.code === 'KeyE') { if (S.shopOpen) toggleShop(false); else if (nearVendor()) toggleShop(true); else if (S.rts || nearSeat()) send({ t: 'sit' }); }
+  if (S.rts) { rtsKey(e); }
   if (e.code === 'Escape' && S.shopOpen) toggleShop(false);
   if (e.code === 'KeyM') { sfx.musicOff = !sfx.musicOff; announce(sfx.musicOff ? 'Musique coupée (M)' : 'Musique activée (M)', '#9fe0ff'); }
   if (e.code === 'F4') { setQuality(QUALS[(QUALS.indexOf(QUAL) + 1) % 3]); e.preventDefault(); }
@@ -602,17 +691,19 @@ addEventListener('blur', () => { S.keys = 0; S.mouse.l = S.mouse.r = false; });
 cv.addEventListener('mousemove', (e) => { S.mouse.x = e.clientX; S.mouse.y = e.clientY; });
 cv.addEventListener('mousedown', (e) => {
   sfx.unlock();
+  if (S.rts) { rtsMouseDown(e); return; }
   if (e.button === 0) S.mouse.l = true;
   if (e.button === 2) S.mouse.r = true;
   if (e.button === 1) { const wm = screenToWorld(e.clientX, e.clientY); send({ t: 'ping', x: wm.x, y: wm.y }); e.preventDefault(); }
 });
-addEventListener('mouseup', (e) => { if (e.button === 0) S.mouse.l = false; if (e.button === 2) S.mouse.r = false; });
+addEventListener('mouseup', (e) => { if (S.rts && e.button === 0) rtsMouseUp(e); if (e.button === 0) S.mouse.l = false; if (e.button === 2) S.mouse.r = false; });
 addEventListener('contextmenu', (e) => e.preventDefault());
 mm.style.pointerEvents = 'auto';
 mm.addEventListener('mousedown', (e) => {
   if (!S.map) return;
   const r = mm.getBoundingClientRect();
   const c = mmCenter();
+  if (S.rts) { S.rts.cam.x = c.x - MM_RANGE / 2 + (e.clientX - r.left) / r.width * MM_RANGE; S.rts.cam.y = c.y - MM_RANGE / 2 + (e.clientY - r.top) / r.height * MM_RANGE; e.stopPropagation(); return; }
   send({ t: 'ping', x: c.x - MM_RANGE / 2 + (e.clientX - r.left) / r.width * MM_RANGE, y: c.y - MM_RANGE / 2 + (e.clientY - r.top) / r.height * MM_RANGE });
   e.stopPropagation();
 });
@@ -620,7 +711,7 @@ mm.addEventListener('mousedown', (e) => {
 function sendInput(now) {
   if (!S.you || S.phase !== 'play') return;
   const wm = screenToWorld(S.mouse.x, S.mouse.y);
-  const o = { t: 'in', k: S.chatOpen || S.talentsOpen ? 0 : S.keys, mx: Math.round(wm.x), my: Math.round(wm.y), l: S.mouse.l && !S.talentsOpen ? 1 : 0, r: S.mouse.r && !S.talentsOpen ? 1 : 0 };
+  const o = { t: 'in', k: S.chatOpen || S.talentsOpen || S.rts ? 0 : S.keys, mx: Math.round(wm.x), my: Math.round(wm.y), l: S.mouse.l && !S.talentsOpen ? 1 : 0, r: S.mouse.r && !S.talentsOpen ? 1 : 0 };
   const meP = S.lastSnap?.pm.get(S.you);
   if (S.pred && meP && meP[6] === 0 && !(meP[8] & 8)) { o.px = Math.round(S.pred.x * 10) / 10; o.py = Math.round(S.pred.y * 10) / 10; }
   const key = JSON.stringify(o);
@@ -659,6 +750,7 @@ function resize() {
 addEventListener('resize', resize); resize();
 addEventListener('wheel', (e) => {
   if (!S.map || e.target !== cv) return;
+  if (S.rts) { S.rts.zoom = Math.max(0.28, Math.min(1.2, S.rts.zoom * (e.deltaY > 0 ? 0.9 : 1.1))); return; }
   S.userZoom = Math.max(DEFAULT_ZOOM, Math.min(3.2, S.userZoom * (e.deltaY > 0 ? 0.92 : 1.08)));
   resize();
 }, { passive: true });
@@ -666,7 +758,7 @@ function screenToWorld(sx, sy) { return { x: (sx - VW / 2) / ZOOM + S.cam.x, y: 
 
 const PAT = {};
 let mapCanvas = null;
-function mmCenter() { return S.pred ? { x: S.pred.x, y: S.pred.y } : { x: S.cam.x, y: S.cam.y }; }
+function mmCenter() { if (S.rts) return { x: S.rts.cam.x, y: S.rts.cam.y }; return S.pred ? { x: S.pred.x, y: S.pred.y } : { x: S.cam.x, y: S.cam.y }; }
 function prepareMap() {
   for (const n of ['tile_grass', 'tile_sand', 'tile_path', 'tile_water', 'tile_floor']) {
     PAT[n] = IMG[n] ? ctx.createPattern(IMG[n], 'repeat') : null;
@@ -866,7 +958,7 @@ function render(now) {
         [S.pred.x, S.pred.y] = W.push(S.pred.x, S.pred.y, 17);
       }
     }
-    S.cam.x = S.pred.x; S.cam.y = S.pred.y - 20;
+    if (S.rts) { S.cam.x = S.rts.cam.x; S.cam.y = S.rts.cam.y; } else { S.cam.x = S.pred.x; S.cam.y = S.pred.y - 20; }
   }
   S.lastFrame = now;
   const halfW = VW / 2 / ZOOM, halfH = VH / 2 / ZOOM;
@@ -883,6 +975,7 @@ function render(now) {
     if (p[0] === S.you && S.pred) { vx = S.pred.x; vy = S.pred.y; const wm = screenToWorld(S.mouse.x, S.mouse.y); aim = Math.atan2(wm.y - vy, wm.x - vx); }
     viewers.push({ id: p[0], x: vx, y: vy, aim, cone: p[6] === 0, high: !!(p[8] & 16) });
   }
+  for (const u of b.un || []) viewers.push({ id: 'u' + u[0], x: u[2], y: u[3], aim: 0, cone: false, high: false, rad: 420 });
   S.fog.visionMul = 1 + 0.15 * ((b.up && b.up.vision) || 0);
   S.fog.update(viewers, b);
   W.localPos = S.pred;
@@ -1003,6 +1096,32 @@ function render(now) {
     if (hp > 0) A.deadAt = 0;
     list.push({ y, f: () => drawTower(x, y, i, hp, mx, A, now) });
   });
+  // bureau du gérant
+  if (m.office) {
+    const o = m.office, [ox0, oy0, ox1, oy1] = o.rect;
+    if (inView((ox0 + ox1) / 2, (oy0 + oy1) / 2, 400)) {
+      for (const [ax, ay, bx, by] of o.segs) {
+        const bx_ = W.box(ax, ay, bx, by, 9, 56);
+        list.push({ y: Math.max(ay, by), f: () => W.drawBox(bx_, ['#e3ecee', 'rgba(0,40,40,.15)'], ['#7a5230'], 'rgba(20,30,30,.5)') });
+      }
+      list.push({ y: o.desk[1], f: () => {
+        if (IMG.int_desk) drawSprite('int_desk', o.desk[0], o.desk[1] + 28, 150); else { ctx.fillStyle = '#7a5230'; ctx.fillRect(o.desk[0] - 65, o.desk[1] - 20, 130, 40); }
+        label('BUREAU DU GÉRANT', (ox0 + ox1) / 2, oy1 - 4, '#ffe9a8', 11);
+        const me_ = b.pm.get(S.you);
+        if (S.roster[S.you]?.cls === 'manager' && me_ && !(me_[8] & 16384) && nearSeat()) label('[E] S\'asseoir au bureau (vue stratégique)', o.seat[0], o.seat[1] - 80 - Math.abs(Math.sin(now / 300)) * 3, '#7dff8a', 14);
+      } });
+    }
+  }
+  // soldats du gérant
+  for (const u of b.un || []) {
+    const [uid, ut, ux, uy, ua, uhp, uown] = u;
+    if (!inView(ux, uy) || !S.fog.visible(ux, uy) && uown !== S.you) continue;
+    const ua_ = a.un ? (a.un.find((q) => q[0] === uid) || u) : u;
+    const x = lerp(ua_[2], ux, t), y = lerp(ua_[3], uy, t);
+    list.push({ y, f: () => drawUnit(u, x, y, now) });
+  }
+  for (const o of S.orders || []) { const k = (now - o.t0) / 700; if (k < 1) { ctx.strokeStyle = o.k === 'move' ? `rgba(120,200,255,${1 - k})` : `rgba(255,120,90,${1 - k})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(o.x, o.y, 10 + 30 * k, 0, 7); ctx.stroke(); } }
+  if (S.rts && S.me && S.me.rally) { }
   // fête d'anniversaire devant le Bionolab
   {
     const [lx0, , lx1, ly1] = m.labRect, [dl, dr] = m.labDoor, dc = (dl + dr) / 2;
@@ -1166,6 +1285,7 @@ function render(now) {
     g.addColorStop(0, 'rgba(255,0,0,0)'); g.addColorStop(1, `rgba(255,0,0,${0.25 + Math.sin(now / 200) * 0.1})`);
     ctx.fillStyle = g; ctx.fillRect(0, 0, VW, VH);
   }
+  if (S.rts && S.rts.drag) { const d_ = S.rts.drag; ctx.setTransform(DPR, 0, 0, DPR, 0, 0); ctx.strokeStyle = '#7dff8a'; ctx.lineWidth = 1.5; ctx.fillStyle = 'rgba(125,255,138,.1)'; const rx = Math.min(d_.x0, S.mouse.x), ry = Math.min(d_.y0, S.mouse.y), rw = Math.abs(S.mouse.x - d_.x0), rh = Math.abs(S.mouse.y - d_.y0); ctx.fillRect(rx, ry, rw, rh); ctx.strokeRect(rx, ry, rw, rh); }
   drawMinimap(b, now);
   mark('hud');
 }
@@ -1502,6 +1622,7 @@ function drawMinimap(b, now) {
   };
   b.gates.forEach((hp, i) => dot(m.gates[i].x, m.gates[i].y, 3.5, hp > 0 ? '#ffb347' : '#555'));
   (b.gd || []).forEach(([gx, gy]) => dot(gx, gy, 2.5, '#9fd8ff'));
+  for (const u of b.un || []) dot(u[2], u[3], 2.2, u[6] === S.you ? '#7dff8a' : '#b8f0c0');
   b.towers.forEach((hp, i) => dot(m.towers[i][0], m.towers[i][1], 4, hp > 0 ? '#67b8ff' : '#333'));
   dot(m.boss[0], m.boss[1], 7, b.boss[2] ? '#9b4dff' : '#ff4dd2');
   for (const l of b.l) if (S.fog.visible(l[2], l[3])) dot(l[2], l[3], 1.8, '#ff4040');
@@ -1559,7 +1680,12 @@ function frame(ts) {
     const meH = S.lastSnap?.pm.get(S.you);
     const zt = meH && (meH[8] & 16) ? 0.78 : 1;
     S.zoomMul = (S.zoomMul || 1) + (zt - (S.zoomMul || 1)) * 0.06;
-    ZOOM = BASEZOOM * (S.userZoom || 1) * S.zoomMul;
+    // vue stratégique du Gérant (assis à son bureau)
+    const seated = meH && (meH[8] & 16384);
+    if (seated && !S.rts) { S.rts = { cam: { x: S.pred ? S.pred.x : 0, y: S.pred ? S.pred.y : 0 }, zoom: 0.45, sel: new Set(), drag: null }; $('rts').classList.remove('hidden'); renderRts(); }
+    if (!seated && S.rts) { S.rts = null; $('rts').classList.add('hidden'); }
+    if (S.rts) rtsPan(now);
+    ZOOM = S.rts ? BASEZOOM * DEFAULT_ZOOM * S.rts.zoom : BASEZOOM * (S.userZoom || 1) * S.zoomMul;
     if (S.pred && S.lastSnap) {
       const x = S.pred.x, y = S.pred.y, m = S.map;
       const sea = Math.max(0, Math.min(1, (x - (m.shoreX - 1700)) / 1500));

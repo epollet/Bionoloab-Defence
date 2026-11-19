@@ -59,6 +59,7 @@ IMAGES = {
     "class_geneticist": (CHAR + "a geneticist scientist in a teal lab coat with a high-tech visor, holding a big reprogramming syringe gun glowing with a DNA helix, teal, cyan and gold colors", "sprite", 160),
     "class_pharma": (CHAR + "a pharmacologist in a white lab coat holding a dart rifle, with a bandolier of colorful syringe darts (red, blue, green) across the chest, blue and white colors", "sprite", 160),
     "class_radio": (CHAR + "a radiologist field technician with a backpack antenna array, a handheld signal emitter device and small tripod beacons hanging from the belt, yellow and dark grey colors", "sprite", 160),
+    "class_manager": (CHAR + "a confident lab manager wearing a smart navy suit under an open white lab coat, a headset with microphone, holding a tablet, a small service pistol in a holster, navy, white and gold colors", "sprite", 160),
     "chef_olivier": (CHAR + "a jolly chef with a big mustache, tall white chef hat and apron, holding a steaming bowl of soup, standing behind a small outdoor cooking stand with a pot", "sprite", 200),
     # --- larves
     "larva_1dpf": (FISH + "a tiny newborn zebrafish larva 1 day post fertilization: huge round yellow yolk sac, translucent grey-white body, big dark eyes, cute", "sprite", 96),
@@ -71,7 +72,6 @@ IMAGES = {
     # --- structures
     "zebra_tower": ("seen from top-down 3/4 view, a defensive tower made of coral and rocks with an adult zebrafish (blue and white horizontal stripes) inside a water bubble on top acting as a turret, menacing", "sprite", 240),
     "gate": ("seen from top-down 3/4 view, a sturdy reinforced laboratory blast door gate in a short concrete wall segment, yellow and black hazard stripes, steel", "sprite", 200),
-    "bionolab": ("seen from top-down 3/4 view, a modern small biotech laboratory building named on a sign 'BIONOLABS' (that text allowed), white and teal walls, glass windows, antenna, DNA logo on roof, fortified with sandbags", "sprite", 560),
     "turret": ("seen from top-down 3/4 view, a small automated lab robot sentry turret on tripod legs with a rotating pipette cannon, orange and steel", "sprite", 100),
     # --- décor
     "deco_rock": ("seen from top-down 3/4 view, a cluster of mossy grey rocks", "sprite", 120),
@@ -181,7 +181,22 @@ IMAGES["int_counter"] = (INT + "a long restaurant kitchen counter with a stainle
 IMAGES["int_bench"] = (INT + "a long white laboratory bench with two microscopes, pipettes, test tube racks and a laptop", "sprite", 220)
 IMAGES["int_aquarium"] = (INT + "a tall metal rack holding three rows of small zebrafish aquarium tanks with tiny striped fish and blue lights, seen slightly from the front", "sprite", 140)
 IMAGES["int_table"] = (INT + "a round wooden canteen table with four stools and two bowls of soup", "sprite", 160)
+IMAGES["int_desk"] = ("seen from a top-down 3/4 view, an executive office desk with a big computer monitor showing a glowing tactical map, a leather office chair, a small lamp and papers", "sprite", 190)
 IMAGES["int_freezer"] = (INT + "a tall white minus 80 degrees laboratory freezer with a digital display and frost", "sprite", 110)
+
+# --- unités de soldats
+IMAGES["unit_rifle"] = (CHAR + "a lab security trooper in a light grey uniform with a white helmet and a compact rifle, teal shoulder pads", "sprite", 120)
+IMAGES["unit_heavy"] = (CHAR + "a heavily armored lab guard with a big riot shield and a stun baton, dark grey and yellow", "sprite", 120)
+IMAGES["unit_cryo"] = (CHAR + "a soldier in a light blue insulated suit with a short cryo-sprayer and a small nitrogen tank", "sprite", 120)
+IMAGES["unit_medic"] = (CHAR + "a field medic soldier in a green uniform with a white helmet bearing a medical cross, a medkit and a heal spray", "sprite", 120)
+
+# --- icônes des unités / du manager
+IMAGES["icon_rifle"] = ("game ability icon, square, a compact rifle with a crosshair", "sprite", 96)
+IMAGES["icon_heavy"] = ("game ability icon, square, a riot shield", "sprite", 96)
+IMAGES["icon_cryo_unit"] = ("game ability icon, square, a snowflake on a soldier helmet", "sprite", 96)
+IMAGES["icon_medic_unit"] = ("game ability icon, square, a medical cross on a helmet", "sprite", 96)
+IMAGES["icon_rally"] = ("game ability icon, square, a waving flag with arrows converging", "sprite", 96)
+IMAGES["icon_desk"] = ("game ability icon, square, a desk with a monitor showing a map", "sprite", 96)
 
 # --- poses d'animation des personnages (générées à partir du sprite de base comme référence)
 ANIM_BASE = ("Use the character in the reference image. Redraw EXACTLY the same character: same face, same outfit, same colors, same equipment, "
@@ -199,6 +214,7 @@ ATTACK = {
     "geneticist": "firing the syringe gun to the right, a glowing cyan syringe projectile leaving the barrel",
     "pharma": "aiming and firing the dart rifle to the right, a small syringe dart flying out of the barrel",
     "radio": "aiming the handheld emitter to the right and firing a yellow pulse wave of concentric arcs, the waves end well inside the image",
+    "manager": "firing a small service pistol to the right",
 }
 CAST = {
     "gunner": "throwing a round lab flask grenade overhand, arm raised high",
@@ -213,9 +229,10 @@ CAST = {
     "geneticist": "raising one hand holding a small glowing cyan DNA double helix hologram above the palm",
     "pharma": "throwing a round grenade overhand that releases a small colored gas cloud, arm raised high",
     "radio": "kneeling and planting a small tripod beacon on the ground, yellow radio waves rising from its antenna",
+    "manager": "pointing forward giving an order, holding the tablet up",
 }
 FRAMES = {}
-for _c in ("gunner", "tank", "healer", "cryo", "engineer", "bioreactor", "pyro", "alchemist", "geneticist", "pharma", "radio"):
+for _c in ("gunner", "tank", "healer", "cryo", "engineer", "bioreactor", "pyro", "alchemist", "geneticist", "pharma", "radio", "manager"):
     FRAMES[f"class_{_c}_walk1"] = (f"class_{_c}", "walking to the right, wide mid-stride: the NEAR leg (the leg closest to the viewer, fully visible) is extended far FORWARD to the right "
                                                   "with the heel touching the ground, the FAR leg (partly hidden behind the body) is extended far BACKWARD to the left on its toes", "h")
     FRAMES[f"class_{_c}_walk2"] = (f"class_{_c}", "walking to the right, wide mid-stride, the OPPOSITE leg position of a normal stride: the NEAR leg (the leg closest to the viewer, fully visible) "
@@ -241,7 +258,7 @@ DIRS = {
                   "both feet visible side by side pointing down-right.",
     "backright": "The character is now turned diagonally toward the TOP-RIGHT corner of the screen: three-quarter BACK view, we mostly see the back and the right side, face hidden, body rotated 45 degrees between back view and right profile.",
 }
-for _c in ("gunner", "tank", "healer", "cryo", "engineer", "bioreactor", "pyro", "alchemist", "geneticist", "pharma", "radio"):
+for _c in ("gunner", "tank", "healer", "cryo", "engineer", "bioreactor", "pyro", "alchemist", "geneticist", "pharma", "radio", "manager"):
     for _d, _txt in DIRS.items():
         FRAMES[f"class_{_c}_{_d}"] = (f"class_{_c}", _txt + " Standing idle.", "h", "dir")
         FRAMES[f"class_{_c}_{_d}_walk1"] = (f"class_{_c}_{_d}", "Keep EXACTLY the same facing direction and viewing angle as the reference. Pose: walking, mid-stride, the character's LEFT leg forward and RIGHT leg back, arms swinging. Same equipment as the reference, do not add, remove or duplicate any object.", "h", "dir")

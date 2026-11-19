@@ -95,6 +95,25 @@ def shop_segments():
     return segs
 
 
+# bureau du gérant : petite pièce au nord du labo, porte au sud
+OFF_X0, OFF_X1 = LAB[0] - 170, LAB[0] + 90
+OFF_Y0, OFF_Y1 = LAB[1] - 300, LAB[1] - 300 + 190
+OFF_DOOR = (LAB[0] - 60, LAB[0] + 20)
+OFFICE_SEAT = (LAB[0] - 40, OFF_Y0 + 140)
+OFFICE_SEGS = [(OFF_X0, OFF_Y0, OFF_X0, OFF_Y1), (OFF_X1, OFF_Y0, OFF_X1, OFF_Y1),
+               (OFF_X0, OFF_Y1, OFF_DOOR[0], OFF_Y1), (OFF_DOOR[1], OFF_Y1, OFF_X1, OFF_Y1),
+               (LAB[0] - 105, OFF_Y0 + 92, LAB[0] + 25, OFF_Y0 + 92)]  # le bureau (meuble)
+
+# soldats du gérant
+UNIT_TYPES = {
+    "rifle": {"name": "Laborantin armé", "hp": 110, "dmg": 11, "range": 430, "rate": 0.75, "spd": 190, "armor": 0.0, "cost": 25, "time": 6, "unlock": None, "icon": "icon_rifle"},
+    "heavy": {"name": "Garde blindé", "hp": 330, "dmg": 24, "range": 46, "rate": 1.0, "spd": 160, "armor": 0.3, "cost": 60, "time": 9, "unlock": "a1", "icon": "icon_heavy"},
+    "cryo": {"name": "Cryo-soldat", "hp": 140, "dmg": 7, "range": 190, "rate": 0.25, "spd": 180, "armor": 0.05, "cost": 45, "time": 8, "unlock": "a2", "icon": "icon_cryo_unit"},
+    "medic": {"name": "Infirmier de terrain", "hp": 120, "dmg": 0, "range": 230, "rate": 0.25, "spd": 200, "armor": 0.0, "cost": 50, "time": 8, "unlock": "a3", "icon": "icon_medic_unit"},
+}
+UNIT_ORDER = ["rifle", "heavy", "cryo", "medic"]
+UNIT_UPG = {"heavy": "a1p", "cryo": "a2p", "medic": "a3p"}
+
 # balcons sur le mur est : (y haut, y bas) ; on y monte par un escalier depuis l'intérieur
 BALCONIES = [(LAB[1] - 255, LAB[1] - 85), (LAB[1] + 40, LAB[1] + 210)]
 BALC_W = 125
@@ -109,7 +128,7 @@ def lab_segments():
     for (_, x, y, _, sg) in INTERIOR:
         if sg:
             segs.append((x + sg[0], y + sg[1], x + sg[2], y + sg[3]))
-    return segs
+    return segs + OFFICE_SEGS
 SHORE_X = W - 1500
 GATE_HALF = 95
 WALL_HALF = 26
@@ -118,7 +137,7 @@ CHAR_SCALE = 0.72  # personnages plus petits que le decor
 LARVA_SCALE = 0.95  # larves un peu plus grosses que les personnages
 PLAYER_R = 17
 GUN_H = 32  # hauteur du canon au-dessus des pieds (pour le départ des tirs)
-NEW_CLASSES = {"bioreactor", "pyro", "alchemist", "geneticist", "pharma", "radio"}
+NEW_CLASSES = {"bioreactor", "pyro", "alchemist", "geneticist", "pharma", "radio", "manager"}
 GUARD_RANGE = 600
 INITIAL_LARVAE = 80
 SPAWN_GAP_START = 140  # points de route (~40 u. chacun) entre le mur extérieur et les larves au début
@@ -174,6 +193,7 @@ CLASSES = {
     "geneticist": {"name": "Généticien",  "hp": 110, "spd": 230, "armor": 0.0},
     "pharma":     {"name": "Pharmacologue", "hp": 100, "spd": 240, "armor": 0.0},
     "radio":      {"name": "Radiologue",  "hp": 110, "spd": 230, "armor": 0.05},
+    "manager":    {"name": "Gérant de laboratoire", "hp": 110, "spd": 235, "armor": 0.0},
 }
 
 # cooldowns (s) : lmb, rmb, a1, a2, a3
@@ -189,6 +209,7 @@ COOLDOWNS = {
     "geneticist": [0.5, 3, 18, 16, 30],
     "pharma": [0.45, 0.25, 10, 14, 35],
     "radio": [0.3, 1.0, 1.0, 1.0, 30],
+    "manager": [0.45, 6, 1, 1, 1],
 }
 
 COMMON_TALENTS = [
@@ -222,21 +243,25 @@ CLASS_TALENTS = {
                ("Sérum expérimental", "Les trois produits sans effet secondaire pendant 8 s"), ("dosage", "Dosage précis", "+15% de durée des produits par rang")],
     "radio": [("Mode Bouclier", "Les émetteurs régénèrent un bouclier sur les alliés"), ("Mode Brouillage", "Les émetteurs ralentissent les larves et brouillent les tours"),
               ("Surcharge", "6 s d'émetteurs surpuissants, puis 10 s de panne"), ("antenna", "Antennes", "+15% de rayon et d'effet des émetteurs par rang")],
+    "manager": [("Garde blindé", "Production de gardes blindés (corps à corps, résistants)"), ("Cryo-soldat", "Production de cryo-soldats (cône de froid qui ralentit)"),
+                ("Infirmier de terrain", "Production d'infirmiers qui soignent soldats et joueurs"), ("effectifs", "Effectifs", "+2 soldats maximum par rang")],
 }
 SECONDARY_NAMES = {"gunner": ("Pipette-blaster", "Grenade"), "tank": ("Coup de vapeur", "Bouclier"),
                    "healer": ("Sérum", "Zone de soin"), "cryo": ("Jet d'azote", "Grenade cryo"),
                    "engineer": ("Cloueuse", "Tourelle"),
                    "bioreactor": ("Bélier hydraulique", "Bouclier de cuve"), "pyro": ("Lance-flammes", "Charge collante (F : détoner)"),
                    "alchemist": ("Lancer de fiole", "Changer de fiole"), "geneticist": ("Seringue de reprogrammation", "Marqueur génétique"),
-                   "pharma": ("Fléchette", "Changer de produit"), "radio": ("Onde", "Poser un émetteur")}
+                   "pharma": ("Fléchette", "Changer de produit"), "radio": ("Onde", "Poser un émetteur"),
+                   "manager": ("Pistolet de service", "Rappel des troupes")}
 ICONS = {"gunner": ["icon_burst", "icon_dash", "icon_burst"], "tank": ["icon_taunt", "icon_dash", "icon_slam"],
          "healer": ["icon_heal", "icon_bubble", "icon_revive"], "cryo": ["icon_freeze", "icon_icewall", "icon_blizzard"],
          "engineer": ["icon_repair", "icon_mine", "icon_turret"],
          "bioreactor": ["icon_purge", "icon_anchor", "icon_reactor"], "pyro": ["icon_barrel", "icon_jet", "icon_fireworks"],
          "alchemist": ["icon_catalyst", "icon_distill", "icon_magnum"], "geneticist": ["icon_mutation", "icon_pheromone", "icon_clone"],
-         "pharma": ["icon_antidote", "icon_cloud", "icon_serum"], "radio": ["icon_shieldwave", "icon_jam", "icon_surge"]}
+         "pharma": ["icon_antidote", "icon_cloud", "icon_serum"], "radio": ["icon_shieldwave", "icon_jam", "icon_surge"],
+         "manager": ["icon_heavy", "icon_cryo_unit", "icon_medic_unit"]}
 ICON_RMB = {"gunner": "icon_grenade", "tank": "icon_shield", "healer": "icon_heal", "cryo": "icon_freeze", "engineer": "icon_turret",
-            "bioreactor": "icon_shield", "pyro": "icon_sticky", "alchemist": "icon_flask", "geneticist": "icon_mark", "pharma": "icon_dart", "radio": "icon_beacon"}
+            "bioreactor": "icon_shield", "pyro": "icon_sticky", "alchemist": "icon_flask", "geneticist": "icon_mark", "pharma": "icon_dart", "radio": "icon_beacon", "manager": "icon_rally"}
 
 
 def talent_tree(cls):
@@ -610,7 +635,8 @@ def gen_map(seed):
             "guards": guards, "wall": wall, "wallSegs": wall_segs, "ridgeSegs": ridge_segs, "ridgeIdx": ridge_idx, "biomes": biomes, "obstacles": obstacles, "plateaus": plateaus, "blotches": blotches, "charScale": CHAR_SCALE, "larvaScale": LARVA_SCALE,
             "lab": LAB, "labR": LAB_R, "chef": CHEF, "healPos": HEAL_POS, "healR": HEAL_R, "labRect": LAB_RECT, "labDoor": LAB_DOOR, "labSegs": lab_segments(),
             "interior": [(k, x, y, w) for (k, x, y, w, _) in INTERIOR],
-            "shopPath": shop_path, "balconies": BALCONIES, "labWallSegs": lab_segments()[:LAB_WALL_N], "shopRect": SHOP_RECT, "shopDoor": SHOP_DOOR, "shopSegs": shop_segments(), "vendor": VENDOR, "vendorR": VENDOR_R,
+            "shopPath": shop_path, "office": {"segs": OFFICE_SEGS[:4], "seat": OFFICE_SEAT, "rect": (OFF_X0, OFF_Y0, OFF_X1, OFF_Y1), "door": OFF_DOOR,
+                                              "desk": (LAB[0] - 40, OFF_Y0 + 80)}, "balconies": BALCONIES, "labWallSegs": lab_segments()[:LAB_WALL_N], "shopRect": SHOP_RECT, "shopDoor": SHOP_DOOR, "shopSegs": shop_segments(), "vendor": VENDOR, "vendorR": VENDOR_R,
             "shopInterior": [(k, x, y, w) for (k, x, y, w, _) in SHOP_INTERIOR], "shoreX": SHORE_X, "boss": (W - 650, trunk[-1][1]), "seed": seed}
 
 
@@ -779,6 +805,10 @@ class Player(Ent):
         self.amp_until = 0
         self.amp_mul = 1.0
         self.stun_until = 0
+        self.seated = False      # Gérant assis à son bureau (vue stratégique)
+        self.queue = []          # file de production
+        self.prod_t = 0
+        self.rally = None
         self.cpos_t = -1  # dernière position envoyée par le client (déplacement géré côté client)
         self.last_in = 0
         self.tp_seq = 0   # incrémenté quand le serveur impose une position (respawn, fin de dash, tp)
@@ -834,11 +864,11 @@ class Player(Ent):
         return self.state == "alive"
 
     def frozen(self):
-        """étourdi (overdose, surchauffe) ou ancré : ne peut ni bouger ni agir"""
-        return self.stun_until > GAME.time
+        """étourdi (overdose, surchauffe) ou assis au bureau : ne peut ni bouger ni attaquer"""
+        return self.stun_until > GAME.time or self.seated
 
     def rooted(self):
-        return self.anchor_until > GAME.time or self.stun_until > GAME.time
+        return self.anchor_until > GAME.time or self.stun_until > GAME.time or self.seated
 
     def special(self):
         c = self.cls
@@ -918,6 +948,7 @@ class Game:
         self.lab_hp = self.lab_max = 4000
         self.credits = 100
         self.fires, self.barrels, self.charges, self.puddles, self.rzones, self.lures = [], [], [], [], [], []
+        self.units = {}
         self.n_allied = 0
         self.path_grid = {}
         for pl in [m["trunk"], *m["branches"], m.get("shopPath", [])]:
@@ -1066,6 +1097,7 @@ class Game:
         if p.hp <= 0:
             p.hp = 0
             p.state = "down"
+            p.seated = False
             p.down_until = now + DOWN_MAX
             p.down_t0 = now
             p.revive = 0
@@ -1207,6 +1239,9 @@ class Game:
             for tid, t in list(self.turrets.items()):
                 if dist(t["x"], t["y"], x, y) < r + 25:
                     self.hurt_struct("turret", tid, dmg)
+            for u in list(self.units.values()):
+                if dist(u["x"], u["y"], x, y) < r + u["r"]:
+                    self.hurt_unit(u, dmg)
 
     def slow(self, l, f, dur, owner=None):
         o = self.players.get(owner)
@@ -1635,6 +1670,17 @@ class Game:
                 pr = self.fire(ox, oy, ga, 1050, 0.9, 0, "p", "serumx", p.id, r=12)
                 pr.buff = "serum"
                 return True
+        if cls == "manager":
+            if slot == 0:
+                self.fire(ox, oy, ga + random.uniform(-0.03, 0.03), 950, 0.6, 9 * pw, "p", "bullet", p.id)
+                return True
+            if slot == 1:
+                for u in self.units.values():
+                    if u["owner"] == p.id:
+                        u["order"] = ("amove", p.x + random.uniform(-80, 80), p.y + random.uniform(-80, 80))
+                self.ev(e="fx", k="rally", x=round(p.x), y=round(p.y), r=200)
+                return True
+            return False
         if cls == "radio":
             if slot == 0:
                 self.fire(ox, oy, ga + random.uniform(-0.03, 0.03), 1100, 0.7, 12 * pw, "p", "wave", p.id, r=12, pierce=1)
@@ -1937,6 +1983,182 @@ class Game:
             l.a = math.atan2(dy, dx)
             l.x, l.y = self.col.push(l.x, l.y, l.r)
 
+    # ------------------------------------------------------------------ gérant : soldats
+    def unit_cap(self, p):
+        return 6 + 2 * p.t("effectifs")
+
+    def unit_stats(self, p, utype):
+        d = UNIT_TYPES[utype]
+        upg = 1 + 0.25 * p.t(UNIT_UPG[utype]) if utype in UNIT_UPG else 1
+        lv = 1 + 0.06 * (p.lvl - 1)
+        return d["hp"] * lv * upg, d["dmg"] * p.power() * upg
+
+    def rts_prod(self, p, utype):
+        d = UNIT_TYPES.get(utype)
+        if not d or p.cls != "manager" or not p.seated or len(p.queue) >= 5:
+            return
+        if d["unlock"] and p.t(d["unlock"]) == 0:
+            return
+        if self.credits < d["cost"]:
+            return
+        self.credits -= d["cost"]
+        p.queue.append(utype)
+        if len(p.queue) == 1:
+            p.prod_t = d["time"]
+
+    def rts_order(self, p, ids, x, y, mode):
+        if p.cls != "manager":
+            return
+        n = 0
+        sel = [self.units[i] for i in ids if i in self.units and self.units[i]["owner"] == p.id]
+        for k, u in enumerate(sel):
+            # formation : légère dispersion autour du point
+            ang, rad = k * 2.4, 22 * math.sqrt(k)
+            tx, ty = x + math.cos(ang) * rad, y + math.sin(ang) * rad
+            u["order"] = None if mode == "hold" else (mode, tx, ty)
+            u["hold"] = mode == "hold"
+            u["path"] = self.unit_route(u["x"], u["y"], tx, ty) if mode != "hold" else []
+            n += 1
+        if n and mode != "hold":
+            self.ev(e="order", id=p.id, x=round(x), y=round(y), k=mode)
+
+    def unit_route(self, x, y, tx, ty):
+        """passe par une porte si l'ordre traverse la muraille ou le mur extérieur"""
+        pts = []
+        inner_x = sum(g["x"] for g in self.gates[:3]) / 3
+        og = self.gates[3]
+        lo, hi = min(x, tx), max(x, tx)
+        if lo < inner_x < hi:
+            g = min(self.gates[:3], key=lambda g: abs(g["y"] - y) + abs(g["y"] - ty))
+            pts.append((g["x"] - 60 if x < inner_x else g["x"] + 60, g["y"]))
+            pts.append((g["x"] + 60 if x < inner_x else g["x"] - 60, g["y"]))
+        if lo < og["x"] < hi:
+            first = (og["x"] - 60, og["y"]) if x < og["x"] else (og["x"] + 60, og["y"])
+            second = (og["x"] + 60, og["y"]) if x < og["x"] else (og["x"] - 60, og["y"])
+            if x < og["x"]:
+                pts += [first, second]
+            else:
+                pts = [first, second] + pts
+        return pts
+
+    def spawn_unit(self, p, utype):
+        hp, dmg = self.unit_stats(p, utype)
+        e = Ent()
+        x0, y0, x1, y1 = LAB_RECT
+        sx, sy = LAB[0] + random.uniform(-60, 60), y1 + 110
+        u = {"id": e.id, "type": utype, "x": sx, "y": sy, "hp": hp, "max": hp, "dmg": dmg, "cd": 0, "a": 0.0, "owner": p.id,
+             "order": None, "hold": False, "path": [], "r": 16}
+        tgt = p.rally or (sx + 60, sy + 140)
+        u["order"] = ("amove", tgt[0], tgt[1])
+        self.units[e.id] = u
+        self.ev(e="fx", k="build", x=round(sx), y=round(sy))
+
+    def hurt_unit(self, u, dmg):
+        if u["id"] not in self.units:
+            return
+        u["hp"] -= dmg * (1 - UNIT_TYPES[u["type"]]["armor"])
+        if u["hp"] <= 0:
+            del self.units[u["id"]]
+            self.ev(e="boom", x=round(u["x"]), y=round(u["y"]), r=50, k="small")
+
+    def update_units(self, dt, now):
+        # production
+        for p in self.players.values():
+            if p.cls != "manager" or not p.queue:
+                continue
+            mine = sum(1 for u in self.units.values() if u["owner"] == p.id)
+            if mine >= self.unit_cap(p):
+                continue
+            p.prod_t -= dt
+            if p.prod_t <= 0:
+                self.spawn_unit(p, p.queue.pop(0))
+                if p.queue:
+                    p.prod_t = UNIT_TYPES[p.queue[0]]["time"]
+        if not self.units:
+            return
+        grid = {}
+        for l in self.larvae.values():
+            if not l.ally_until:
+                grid.setdefault((int(l.x // 150), int(l.y // 150)), []).append(l)
+        for u in list(self.units.values()):
+            d = UNIT_TYPES[u["type"]]
+            u["cd"] -= dt
+            owner = self.players.get(u["owner"])
+            if not owner:
+                del self.units[u["id"]]
+                continue
+            moving_only = u["order"] and u["order"][0] == "move"
+            # cible la plus proche
+            tgt, bd = None, d["range"] + (200 if not u["hold"] else 0)
+            if u["type"] != "medic" and not moving_only:
+                cx, cy = int(u["x"] // 150), int(u["y"] // 150)
+                for ix in range(cx - 3, cx + 4):
+                    for iy in range(cy - 3, cy + 4):
+                        for l in grid.get((ix, iy), ()):
+                            dd = dist(l.x, l.y, u["x"], u["y"])
+                            if dd < bd and l.id in self.larvae:
+                                tgt, bd = l, dd
+            goal = None
+            if u["type"] == "medic":
+                if u["cd"] <= 0:
+                    u["cd"] = d["rate"]
+                    heal = 14 * d["rate"] * owner.power() * (1 + 0.25 * owner.t("a3p"))
+                    for o in self.units.values():
+                        if o is not u and o["hp"] < o["max"] and dist(o["x"], o["y"], u["x"], u["y"]) < d["range"]:
+                            o["hp"] = min(o["max"], o["hp"] + heal)
+                    for q in self.players.values():
+                        if q.ok() and dist(q.x, q.y, u["x"], u["y"]) < d["range"]:
+                            self.heal_player(q, heal * 0.6, u["owner"])
+            elif tgt:
+                u["a"] = math.atan2(tgt.y - u["y"], tgt.x - u["x"])
+                reach = d["range"] + tgt.r
+                if bd > reach and not u["hold"]:
+                    goal = (tgt.x, tgt.y)
+                elif bd <= reach and u["cd"] <= 0:
+                    u["cd"] = d["rate"]
+                    if u["type"] == "rifle":
+                        self.fire(u["x"] + math.cos(u["a"]) * 18, u["y"] - 26 + math.sin(u["a"]) * 10,
+                                  math.atan2(tgt.y - (u["y"] - 26), tgt.x - u["x"]), 950, d["range"] / 950 * 1.15, u["dmg"], "p", "bullet", u["owner"], hi=False)
+                        self.ev(e="ushot", i=u["id"])
+                    elif u["type"] == "cryo":
+                        for l in list(self.larvae.values()):
+                            if not l.ally_until and dist(l.x, l.y, u["x"], u["y"]) < d["range"] + l.r and abs(angdiff(math.atan2(l.y - u["y"], l.x - u["x"]), u["a"])) < 0.45:
+                                self.slow(l, 0.5, 1.0)
+                                self.hurt_larva(l, u["dmg"], u["owner"])
+                        self.ev(e="cone", id=-u["id"], x=round(u["x"]), y=round(u["y"]), a=round(u["a"], 2), r=d["range"], w=0.45, k="cryo")
+                    else:
+                        self.hurt_larva(tgt, u["dmg"], u["owner"])
+                        self.ev(e="bite", x=round(tgt.x), y=round(tgt.y))
+            if goal is None and u["order"] and not u["hold"]:
+                if u["path"]:
+                    goal = u["path"][0]
+                    if dist(u["x"], u["y"], *goal) < 40:
+                        u["path"].pop(0)
+                else:
+                    goal = (u["order"][1], u["order"][2])
+                    if dist(u["x"], u["y"], *goal) < 30:
+                        u["order"] = None
+                        goal = None
+                if tgt and not moving_only and bd <= d["range"] + tgt.r:
+                    goal = None  # en mode attaque, on s'arrête pour tirer
+            if goal:
+                dx, dy = goal[0] - u["x"], goal[1] - u["y"]
+                dl = math.hypot(dx, dy) or 1
+                u["x"] += dx / dl * d["spd"] * dt
+                u["y"] += dy / dl * d["spd"] * dt
+                if not tgt:
+                    u["a"] = math.atan2(dy, dx)
+            # séparation entre soldats
+            for o in self.units.values():
+                if o is u:
+                    continue
+                ddx, ddy = u["x"] - o["x"], u["y"] - o["y"]
+                dd = math.hypot(ddx, ddy)
+                if 0 < dd < 30:
+                    u["x"] += ddx / dd * (30 - dd) * 0.3
+                    u["y"] += ddy / dd * (30 - dd) * 0.3
+            u["x"], u["y"] = self.col.push(max(20, min(W - 20, u["x"])), max(20, min(H - 20, u["y"])), u["r"])
+
     def revive_player(self, q, frac):
         q.state = "alive"
         q.hp = q.max_hp() * frac
@@ -1964,6 +2186,7 @@ class Game:
         self.update_guards(dt, now)
         self.update_allies(dt, now)
         self.update_classes(dt, now)
+        self.update_units(dt, now)
 
     def return_to_lab(self, p):
         p.state = "alive"
@@ -2114,6 +2337,11 @@ class Game:
             d = dist(t["x"], t["y"], l.x, l.y)
             if d < bd:
                 best, bd = ("t", t), d
+        for u in self.units.values():
+            if abs(u["x"] - l.x) < bd and abs(u["y"] - l.y) < bd:
+                d = dist(u["x"], u["y"], l.x, l.y)
+                if d < bd:
+                    best, bd = ("u", u), d
         if self.n_allied:
             for o in self.larvae.values():
                 if o.ally_until and abs(o.x - l.x) < bd and abs(o.y - l.y) < bd:
@@ -2195,6 +2423,8 @@ class Game:
                             self.hurt_struct("turret", o["id"], l.dmg)
                         elif kind == "a":
                             self.hurt_larva(o, l.dmg)
+                        elif kind == "u":
+                            self.hurt_unit(o, l.dmg)
                         elif kind == "gate":
                             self.hurt_struct("gate", o, l.dmg)
                         elif kind == "lab":
@@ -2318,6 +2548,12 @@ class Game:
                         self.hurt_player(q, pr.dmg)
                         dead = True
                         break
+                if not dead:
+                    for u in list(self.units.values()):
+                        if abs(u["x"] - pr.x) < 40 and abs(u["y"] - pr.y) < 40 and dist(u["x"], u["y"], pr.x, pr.y) < u["r"] + pr.r:
+                            self.hurt_unit(u, pr.dmg)
+                            dead = True
+                            break
                 if not dead:
                     for tid, t in list(self.turrets.items()):
                         if dist(t["x"], t["y"], pr.x, pr.y) < 26 + pr.r:
@@ -2474,7 +2710,7 @@ class Game:
 
     def update_allies(self, dt, now):
         order = ["a1", "a2", "a3", "pow", "vit", "a1p", "a2p", "a3p", "spd", "cdr", "crit", "armor", "healp", "slowp", "turrets",
-                 "ventil", "combust", "potency", "reprog", "dosage", "antenna"]
+                 "ventil", "combust", "potency", "reprog", "dosage", "antenna", "effectifs"]
         for p in self.players.values():
             if not getattr(p, "ai", False):
                 continue
@@ -2653,6 +2889,7 @@ class Game:
             if p.amp_until > now: f |= 2048
             if p.core_until > now or p.magnum_until > now or p.surge_until > now: f |= 4096
             if p.fx_fatigue > now: f |= 8192
+            if p.seated: f |= 16384
             ps.append([p.id, round(p.x), round(p.y), round(p.hp), p.max_hp(), round(p.aim, 2),
                        {"alive": 0, "down": 1, "dead": 2}[p.state], p.lvl, f,
                        round(p.revive / 2.5, 2) if p.state == "down" else round(max(0, p.respawn_at - now) if p.state == "dead" else max(0, p.down_until - now)),
@@ -2675,6 +2912,8 @@ class Game:
             "gmax": [g["max"] for g in self.gates],
             "gd": [[round(g["x"]), round(g["y"]), round(g["a"], 1)] for g in self.guards],
             "fi": [[round(f["x"]), round(f["y"]), f["r"]] for f in self.fires],
+            "un": [[u["id"], UNIT_ORDER.index(u["type"]), round(u["x"]), round(u["y"]), round(u["a"], 1), round(100 * u["hp"] / u["max"]), u["owner"]]
+                   for u in self.units.values()],
             "bar": [[round(b["x"]), round(b["y"]), b["r"]] for b in self.barrels],
             "chg": [[round(c["x"]), round(c["y"]), c["owner"]] for c in self.charges],
             "pu": [[round(u["x"]), round(u["y"]), u["r"], u["color"]] for u in self.puddles],
@@ -2697,7 +2936,10 @@ class Game:
 
     def private(self, p):
         now = self.time
-        return {"t": "me", "tp": p.tp_seq, "x": round(p.x, 1), "y": round(p.y, 1), "xp": round(p.xp), "xpn": xp_for(p.lvl), "pts": p.points, "tal": p.talents,
+        extra = {}
+        if p.cls == "manager":
+            extra = {"q": p.queue, "qt": round(p.prod_t, 1), "cap": self.unit_cap(p), "nu": sum(1 for u in self.units.values() if u["owner"] == p.id)}
+        return {"t": "me", **extra, "tp": p.tp_seq, "x": round(p.x, 1), "y": round(p.y, 1), "xp": round(p.xp), "xpn": xp_for(p.lvl), "pts": p.points, "tal": p.talents,
                 "cd": [round(max(0, c - now), 2) for c in p.cd],
                 "cdm": [round(COOLDOWNS[p.cls][i] * (p.cdm() if i else 1), 2) for i in range(5)]}
 
@@ -2793,7 +3035,7 @@ def init_msg(pid):
     return {"t": "init", "you": pid, "map": GAME.map, "kinds": KIND_LIST, "phase": GAME.phase,
             "classes": {k: {**v, "talents": talent_tree(k), "abil": SECONDARY_NAMES[k], "icons": ICONS[k], "rmbIcon": ICON_RMB[k],
                             "anames": [CLASS_TALENTS[k][i][0] for i in range(3)]} for k, v in CLASSES.items()},
-            "shop": SHOP_ITEMS}
+            "shop": SHOP_ITEMS, "units": [{"id": k, **{kk: v for kk, v in UNIT_TYPES[k].items()}} for k in UNIT_ORDER]}
 
 
 def handle_msg(writer, msg):
@@ -2802,7 +3044,10 @@ def handle_msg(writer, msg):
     if t == "join":
         if pid and pid in GAME.players:
             del GAME.players[pid]
-        p = GAME.add_player(str(msg.get("name", ""))[:16], msg.get("cls", "gunner"))
+        cls_ = msg.get("cls", "gunner")
+        if cls_ == "manager" and any(q.cls == "manager" for q in GAME.players.values() if q.id != pid):
+            cls_ = "gunner"  # un seul gérant de laboratoire à la fois
+        p = GAME.add_player(str(msg.get("name", ""))[:16], cls_)
         CLIENTS[writer] = p.id
         send(writer, init_msg(p.id))
         broadcast(GAME.roster())
@@ -2871,6 +3116,21 @@ def handle_msg(writer, msg):
         CLIENTS[writer] = None
         broadcast(GAME.roster())
         send(writer, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"]})
+    elif t == "sit":
+        if p.cls == "manager" and p.ok():
+            if p.seated:
+                p.seated = False
+            elif dist(p.x, p.y, *OFFICE_SEAT) < 95:
+                p.seated = True
+                p.x, p.y = OFFICE_SEAT
+                p.tp_seq += 1
+    elif t == "rts_order":
+        GAME.rts_order(p, [int(i) for i in msg.get("ids", [])][:40], float(msg.get("x", 0)), float(msg.get("y", 0)), msg.get("mode", "amove") if msg.get("mode") in ("amove", "move", "hold") else "amove")
+    elif t == "rts_prod":
+        GAME.rts_prod(p, str(msg.get("u", "")))
+    elif t == "rts_rally":
+        if p.cls == "manager":
+            p.rally = (float(msg.get("x", 0)), float(msg.get("y", 0)))
     elif t == "special":
         GAME.special(p)
     elif t == "buy":

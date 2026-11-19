@@ -51,7 +51,7 @@ export class Fog {
     return out;
   }
 
-  polygon(vx, vy, aim, cone, high, gateKey) {
+  polygon(vx, vy, aim, cone, high, gateKey, rad = 0) {
     const segs = this.occluders(vx, vy, high, gateKey);
     const inRoom = (r) => vx > r[0] && vx < r[2] && vy > r[1] && vy < r[3];
     if (this.nRays !== RAYS) this.buildDirs();
@@ -59,7 +59,7 @@ export class Fog {
     let minx = vx, maxx = vx, miny = vy, maxy = vy;
     for (let i = 0; i < RAYS; i++) {
       const [a, dx, dy] = this.dirs[i];
-      const hb = (high ? HIGH_BONUS : 1) * this.visionMul, CR = CONE_RANGE * hb, NR = NEAR_RANGE * (high ? 1.6 : 1);
+      const hb = (high ? HIGH_BONUS : 1) * this.visionMul, CR = CONE_RANGE * hb, NR = rad || NEAR_RANGE * (high ? 1.6 : 1);
       let range = NR;
       if (cone) {
         const d = Math.abs(((a - aim + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
@@ -98,7 +98,7 @@ export class Fog {
       // le polygone n'est recalculé que si l'observateur a bougé / tourné, ou si une porte a changé d'état
       const key = `${Math.round(v.x / 3)},${Math.round(v.y / 3)},${v.cone ? Math.round(v.aim / 0.03) : 'n'},${v.high ? 1 : 0},${gateKey},${this.visionMul}`;
       let c = this.cache.get(v.id);
-      if (!c || c.key !== key) { c = { key, ...this.polygon(v.x, v.y, v.aim, v.cone, v.high, gateKey) }; this.cache.set(v.id, c); }
+      if (!c || c.key !== key) { c = { key, ...this.polygon(v.x, v.y, v.aim, v.cone, v.high, gateKey, v.rad || 0) }; this.cache.set(v.id, c); }
       return { v, pts: c.pts, bb: c.bb };
     });
     for (const id of this.cache.keys()) if (!seen.has(id)) this.cache.delete(id);
@@ -132,7 +132,7 @@ export class Fog {
     const k = FOG_SCALE * zoom;
     c.setTransform(k, 0, 0, k, FOG_SCALE * (vw / 2 + shakeX) - camX * k, FOG_SCALE * (vh / 2 + shakeY) - camY * k);
     for (const { v, pts } of this.polys) {
-      const vr = CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul;
+      const vr = v.rad ? v.rad * 1.15 : CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul;
       const g = c.createRadialGradient(v.x, v.y, 0, v.x, v.y, vr);
       g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g;

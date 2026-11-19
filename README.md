@@ -92,6 +92,15 @@ Elles sont classées par type dans l'écran de sélection.
 - **Radiologue** : jusqu'à 3 émetteurs qui amplifient les dégâts, protègent avec un bouclier ou brouillent les larves et les tours. Trois émetteurs en triangle doublent l'effet à l'intérieur. Surcharge en ultime.
 - **Ingénieur** : tourelles, réparation, mines, surcharge.
 
+**👔 Commandement** (un seul joueur par partie)
+- **Gérant de laboratoire** : il a son bureau dans le labo. **E** près du fauteuil pour s'asseoir ou se lever ; assis, il passe en **vue RTS**.
+  - Clic gauche ou cadre de sélection pour choisir des soldats. **Espace** les sélectionne tous.
+  - Clic droit : attaque-déplacement. **Maj** + clic droit : déplacement simple. Clic droit sans sélection : point de ralliement.
+  - **S** : tenir la position. **H** : recentrer sur la base. Touches de déplacement ou bords de l'écran : caméra.
+  - **1-4** produisent des soldats contre des points de recherche 🧪 : Laborantin armé, Garde blindé, Cryo-soldat, Infirmier de terrain. Les trois derniers se débloquent dans les talents.
+  - Effectif limité à 6 soldats, +2 par rang du talent « Effectifs ». D'autres talents renforcent chaque type.
+  - Les soldats sont contrôlés uniquement par lui : il ne peut pas donner d'ordres aux joueurs.
+
 ## 7ᵉ anniversaire de Bionomous 🎂
 
 - Un écran d'accueil animé : confettis, ballons, bougies.

@@ -1,0 +1,21 @@
+# Secrets (cles API) - ne jamais versionner
+.env
+.env.*
+
+# Python
+__pycache__/
+*.py[cod]
+
+# Cache brut des generations Gemini / ElevenLabs (lourd, regenerable)
+tools/raw/
+
+# Logs et fichiers temporaires
+*.log
+*.tmp
+
+# OS / editeurs
+.DS_Store
+Thumbs.db
+desktop.ini
+.vscode/
+.idea/
