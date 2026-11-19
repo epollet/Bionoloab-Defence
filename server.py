@@ -1,0 +1,3054 @@
+"""Bionolabs Defense — serveur de jeu multijoueur (LAN).
+
+Lancer :  python server.py   [port, défaut 8080]
+Puis chaque joueur ouvre http://<ip-du-pc>:8080 dans son navigateur.
+Aucune dépendance : HTTP + WebSocket implémentés avec la bibliothèque standard.
+Le serveur fait autorité : toute la simulation tourne ici, les clients affichent.
+"""
+import asyncio, base64, hashlib, json, math, mimetypes, os, random, socket, struct, sys, time
+
+ROOT = os.path.dirname(os.path.abspath(__file__))
+PUBLIC = os.path.join(ROOT, "public")
+ARGS = [a for a in sys.argv[1:] if not a.startswith('--')]
+PORT = int(ARGS[0]) if ARGS else 8080
+DEBUG = '--debug' in sys.argv
+TICK = 1 / 30
+SNAP_EVERY = 2  # snapshot à 15 Hz
+
+# =====================================================================================
+#  Données de jeu
+# =====================================================================================
+W, H = 18000, 3600
+LAB = (540, H / 2)
+WALL_X = 2150    # muraille intérieure
+MERGE_X = 3050   # jonction des 3 chemins
+LAB_R = 210
+# bâtiment du labo : rectangle (x0, y0, x1, y1), porte au sud
+LAB_RECT = (LAB[0] - 460, LAB[1] - 300, LAB[0] + 460, LAB[1] + 260)
+LAB_DOOR = (LAB[0] - 75, LAB[0] + 75)
+CHEF = (LAB[0] - 205, LAB[1] - 165)          # le chef, devant et à droite de son comptoir (bien visible)
+HEAL_POS = (LAB[0] - 300, LAB[1] - 110)      # devant le comptoir : on y mange pour se soigner
+HEAL_R = 175
+LAB_SPAWN = (LAB[0] + 60, LAB[1] + 150)
+# mobilier intérieur : (sprite, x, y, largeur, segment de collision relatif)
+INTERIOR = [
+    ("int_counter", LAB[0] - 345, LAB[1] - 200, 165, (-78, -6, 78, -6)),
+    ("int_freezer", LAB[0] - 425, LAB[1] - 40, 72, (0, -26, 0, 26)),
+    ("int_table", LAB[0] - 330, LAB[1] + 110, 135, None),
+    ("int_table", LAB[0] - 150, LAB[1] + 150, 135, None),
+    ("int_bench", LAB[0] + 210, LAB[1] - 215, 200, (-95, 0, 95, 0)),
+    ("int_bench", LAB[0] + 120, LAB[1] - 20, 180, (-85, 0, 85, 0)),
+    ("int_aquarium", LAB[0] + 170, LAB[1] + 205, 100, (-45, 0, 45, 0)),
+    ("int_aquarium", LAB[0] + 300, LAB[1] + 205, 100, (-45, 0, 45, 0)),
+]
+
+
+def lab_rect_dist(x, y):
+    x0, y0, x1, y1 = LAB_RECT
+    dx = max(x0 - x, 0, x - x1)
+    dy = max(y0 - y, 0, y - y1)
+    return math.hypot(dx, dy)
+
+
+def lab_inside(x, y):
+    x0, y0, x1, y1 = LAB_RECT
+    return x0 < x < x1 and y0 < y < y1
+
+
+# boutique du marchand : au nord du labo, porte au sud
+SHOP_C = (LAB[0] + 380, LAB[1] - 1120)
+SHOP_RECT = (SHOP_C[0] - 230, SHOP_C[1] - 155, SHOP_C[0] + 230, SHOP_C[1] + 155)
+SHOP_DOOR = (SHOP_C[0] - 55, SHOP_C[0] + 55)
+VENDOR = (SHOP_C[0] + 120, SHOP_C[1] - 45)      # devant et à droite du comptoir (bien visible)
+VENDOR_R = 230
+SHOP_INTERIOR = [
+    ("int_counter", SHOP_C[0] + 20, SHOP_C[1] - 85, 150, (-70, -4, 70, -4)),
+    ("deco_crate", SHOP_C[0] - 170, SHOP_C[1] - 95, 62, None),
+    ("deco_crate", SHOP_C[0] - 120, SHOP_C[1] - 115, 56, None),
+    ("deco_barrel", SHOP_C[0] + 190, SHOP_C[1] + 75, 46, None),
+    ("deco_barrel", SHOP_C[0] - 190, SHOP_C[1] + 75, 46, None),
+]
+SHOP_ITEMS = [
+    {"id": "gates", "name": "Portes renforcées", "desc": "+40% de vie pour toutes les portes, réparées à neuf", "cost": [120, 260, 450]},
+    {"id": "recruits", "name": "Recrues", "desc": "Un 2e garde dans chaque tour de guet", "cost": [300]},
+    {"id": "vets", "name": "Gardes vétérans", "desc": "Gardes : +35% de dégâts et +20% de cadence par niveau", "cost": [150, 300, 500]},
+    {"id": "goo", "name": "Glu sur le chemin", "desc": "2 flaques de glu au-delà du mur extérieur ralentissent fortement les larves", "cost": [100, 200, 350]},
+    {"id": "vision", "name": "Longue-vue", "desc": "+15% de portée de vue pour toute l'équipe par niveau", "cost": [120, 240, 400]},
+    {"id": "mercs", "name": "Mercenaire", "desc": "Un allié IA rejoint l'équipe, avance sur le chemin et combat avec vous", "cost": [250, 350, 450, 550]},
+]
+MERC_NAMES = ["Mercenaire Bruno", "Mercenaire Lina", "Mercenaire Igor", "Mercenaire Zoé"]
+MERC_CLASSES = ["tank", "gunner", "healer", "engineer"]
+
+
+def shop_inside(x, y):
+    x0, y0, x1, y1 = SHOP_RECT
+    return x0 < x < x1 and y0 < y < y1
+
+
+def shop_segments():
+    x0, y0, x1, y1 = SHOP_RECT
+    dl, dr = SHOP_DOOR
+    segs = [(x0, y0, x1, y0), (x0, y0, x0, y1), (x1, y0, x1, y1), (x0, y1, dl, y1), (dr, y1, x1, y1)]
+    for (_, x, y, _, sg) in SHOP_INTERIOR:
+        if sg and sg[3] != 1:
+            segs.append((x + sg[0], y + sg[1], x + sg[2], y + sg[3]))
+    return segs
+
+
+# balcons sur le mur est : (y haut, y bas) ; on y monte par un escalier depuis l'intérieur
+BALCONIES = [(LAB[1] - 255, LAB[1] - 85), (LAB[1] + 40, LAB[1] + 210)]
+BALC_W = 125
+LAB_WALL_N = 7  # nombre de segments de murs du labo (le reste = mobilier)
+
+
+def lab_segments():
+    x0, y0, x1, y1 = LAB_RECT
+    dl, dr = LAB_DOOR
+    (a1, b1), (a2, b2) = BALCONIES
+    segs = [(x0, y0, x1, y0), (x0, y0, x0, y1), (x1, y0, x1, a1), (x1, b1, x1, a2), (x1, b2, x1, y1), (x0, y1, dl, y1), (dr, y1, x1, y1)]
+    for (_, x, y, _, sg) in INTERIOR:
+        if sg:
+            segs.append((x + sg[0], y + sg[1], x + sg[2], y + sg[3]))
+    return segs
+SHORE_X = W - 1500
+GATE_HALF = 95
+WALL_HALF = 26
+PILLAR_R = 34
+CHAR_SCALE = 0.72  # personnages plus petits que le decor
+LARVA_SCALE = 0.95  # larves un peu plus grosses que les personnages
+PLAYER_R = 17
+GUN_H = 32  # hauteur du canon au-dessus des pieds (pour le départ des tirs)
+NEW_CLASSES = {"bioreactor", "pyro", "alchemist", "geneticist", "pharma", "radio"}
+GUARD_RANGE = 600
+INITIAL_LARVAE = 80
+SPAWN_GAP_START = 140  # points de route (~40 u. chacun) entre le mur extérieur et les larves au début
+SPAWN_GRACE = 120      # durée (s) pendant laquelle les larves n'apparaissent que loin
+RIDGE_FRACS = (0.14, 0.32, 0.5, 0.68, 0.86)
+N_RIDGES = 5
+BIOMES = ["prairie", "foret", "marais", "rocailles", "lande", "dunes"]
+BIOME_CLUSTER = {
+    "prairie": ["deco_tree", "deco_bush", "deco_berrybush", "deco_flowers", "deco_tree"],
+    "foret": ["deco_pine", "deco_pine", "deco_pine", "deco_tree", "deco_tree", "deco_fern", "deco_fern", "deco_mushrooms", "deco_stump", "deco_log", "deco_berrybush"],
+    "marais": ["deco_reeds", "deco_reeds", "deco_reeds", "deco_puddle", "deco_puddle", "deco_log", "deco_mushrooms", "deco_tree"],
+    "rocailles": ["deco_rock", "deco_rock", "deco_rock", "deco_pebbles", "deco_stump", "deco_tallgrass"],
+    "lande": ["deco_tallgrass", "deco_tallgrass", "deco_bush", "deco_rock", "deco_pebbles"],
+    "dunes": ["deco_driftwood", "deco_reeds", "deco_pebbles", "deco_coral"],
+}
+BIOME_FIELD = {
+    "prairie": ["deco_flowers", "deco_flowers", "deco_clover", "deco_tallgrass"],
+    "foret": ["deco_fern", "deco_fern", "deco_leaves", "deco_mushrooms"],
+    "marais": ["deco_reeds", "deco_puddle", "deco_tallgrass", "deco_clover"],
+    "rocailles": ["deco_pebbles", "deco_pebbles", "deco_tallgrass"],
+    "lande": ["deco_tallgrass", "deco_tallgrass", "deco_leaves", "deco_pebbles"],
+    "dunes": ["deco_pebbles", "deco_driftwood", "deco_reeds"],
+}
+BIOME_SINGLE = {
+    "prairie": ["deco_bush", "deco_flowers", "deco_tallgrass", "deco_rock", "deco_tree", "deco_clover", "deco_log"],
+    "foret": ["deco_pine", "deco_tree", "deco_fern", "deco_stump", "deco_mushrooms", "deco_log", "deco_leaves"],
+    "marais": ["deco_reeds", "deco_puddle", "deco_puddle", "deco_log", "deco_tallgrass", "deco_mushrooms"],
+    "rocailles": ["deco_rock", "deco_rock", "deco_pebbles", "deco_stump", "deco_tallgrass"],
+    "lande": ["deco_tallgrass", "deco_pebbles", "deco_rock", "deco_leaves", "deco_bush"],
+    "dunes": ["deco_driftwood", "deco_pebbles", "deco_reeds", "deco_coral"],
+}
+OUTER_X = 4350    # position du mur extérieur
+WATCH_R = 72      # rayon des tours de guet
+GATE_NAMES = ["Nord", "Centre", "Sud", "extérieure"]
+RIDGE_GAP = 150   # demi-largeur de la brèche
+RIDGE_HALF = 30
+# rayon de collision (avant échelle) des éléments de décor qui bloquent le passage
+OBSTACLE_R = {"deco_tree": 38, "deco_pine": 40, "deco_bush": 28, "deco_berrybush": 28, "deco_rock": 30, "deco_crate": 24,
+              "deco_barrel": 16, "deco_aquarium": 28, "deco_log": 28, "deco_stump": 20, "deco_signpost": 10, "deco_bench": 28,
+              "deco_lamp": 10, "deco_planter": 32, "deco_driftwood": 22}
+DOWN_MAX = 60     # temps maximum à terre avant rapatriement automatique
+DOWN_GIVEUP = 30  # à partir de quand on peut choisir de retourner au labo
+
+CLASSES = {
+    "gunner":   {"name": "Gunner",       "hp": 110, "spd": 240, "armor": 0.0},
+    "tank":     {"name": "Autoclave",    "hp": 240, "spd": 205, "armor": 0.25},
+    "healer":   {"name": "Biomédic",     "hp": 100, "spd": 235, "armor": 0.0},
+    "cryo":     {"name": "Cryogéniste",  "hp": 105, "spd": 225, "armor": 0.05},
+    "engineer": {"name": "Ingénieur",    "hp": 120, "spd": 230, "armor": 0.05},
+    "bioreactor": {"name": "Bioréacteur", "hp": 260, "spd": 200, "armor": 0.2},
+    "pyro":       {"name": "Pyrotechnicien", "hp": 115, "spd": 235, "armor": 0.05},
+    "alchemist":  {"name": "Alchimiste",  "hp": 105, "spd": 230, "armor": 0.0},
+    "geneticist": {"name": "Généticien",  "hp": 110, "spd": 230, "armor": 0.0},
+    "pharma":     {"name": "Pharmacologue", "hp": 100, "spd": 240, "armor": 0.0},
+    "radio":      {"name": "Radiologue",  "hp": 110, "spd": 230, "armor": 0.05},
+}
+
+# cooldowns (s) : lmb, rmb, a1, a2, a3
+COOLDOWNS = {
+    "gunner":   [0.18, 6, 18, 6, 12],
+    "tank":     [0.55, 10, 14, 9, 16],
+    "healer":   [0.30, 12, 20, 12, 45],
+    "cryo":     [0.12, 2.5, 14, 16, 24],
+    "engineer": [0.22, 8, 12, 4, 25],
+    "bioreactor": [0.65, 8, 6, 16, 30],
+    "pyro": [0.12, 0.6, 14, 7, 22],
+    "alchemist": [0.55, 0.25, 18, 16, 30],
+    "geneticist": [0.5, 3, 18, 16, 30],
+    "pharma": [0.45, 0.25, 10, 14, 35],
+    "radio": [0.3, 1.0, 1.0, 1.0, 30],
+}
+
+COMMON_TALENTS = [
+    {"id": "vit", "name": "Vitalité", "max": 5, "desc": "+12% PV max par rang"},
+    {"id": "pow", "name": "Puissance", "max": 5, "desc": "+8% dégâts et soins par rang"},
+    {"id": "cdr", "name": "Célérité", "max": 3, "desc": "-8% temps de recharge par rang"},
+    {"id": "spd", "name": "Agilité", "max": 3, "desc": "+5% vitesse de déplacement par rang"},
+]
+CLASS_TALENTS = {
+    "gunner": [("Rafale", "Cadence de tir x2.5 pendant 4 s"), ("Roulade", "Esquive rapide dans la direction de déplacement"),
+               ("Tir perçant", "Projectile massif qui traverse tout"), ("crit", "Coups critiques", "+8% de chance de critique (x2) par rang")],
+    "tank": [("Provocation", "Les larves proches vous attaquent pendant 4 s"), ("Charge", "Fonce et percute les larves"),
+             ("Séisme", "Onde de choc qui étourdit"), ("armor", "Blindage", "+6% de réduction de dégâts par rang")],
+    "healer": [("Soin de groupe", "Soigne 35% des PV des alliés proches"), ("Bulle", "Bouclier absorbant sur l'allié visé"),
+               ("Défibrillateur", "Relève instantanément les alliés à terre"), ("healp", "Thérapie", "+15% de soins par rang")],
+    "cryo": [("Gel", "Gèle toutes les larves dans la zone"), ("Mur de glace", "Mur qui bloque les larves"),
+             ("Blizzard", "Tempête de glace qui ralentit et blesse"), ("slowp", "Hypothermie", "+20% durée des ralentissements par rang")],
+    "engineer": [("Réparation", "Répare portes, tourelles et labo"), ("Mine", "Pose une mine de proximité"),
+                 ("Surcharge", "Tourelles x3 cadence pendant 6 s"), ("turrets", "Logistique", "+1 tourelle max et +20% PV tourelles par rang")],
+    "bioreactor": [("Purge", "Libère la pression en une onde de vapeur (plus la jauge est haute, plus c'est fort)"),
+                   ("Ancrage", "Inamovible 5 s : attire les larves et réduit les dégâts reçus"),
+                   ("Cœur de réacteur", "6 s de puissance maximale sans risque de surchauffe"),
+                   ("ventil", "Ventilation", "-15% de montée de pression par rang")],
+    "pyro": [("Baril de fluide", "Flaque inflammable qui détone au contact du feu ou d'un tir"), ("Propulsion", "Bond explosif qui traverse les larves"),
+             ("Feu d'artifice", "5 roquettes qui retombent en feu sur les larves"), ("combust", "Combustible", "+20% de dégâts de feu par rang")],
+    "alchemist": [("Catalyseur", "La prochaine réaction est doublée"), ("Distillation", "Recycle les flaques proches en soins pour l'équipe"),
+                  ("Grand œuvre", "5 s : chaque fiole contient les trois couleurs"), ("potency", "Concentration", "+15% de dégâts des fioles et réactions par rang")],
+    "geneticist": [("Mutation forcée", "Une larve alliée devient une brute"), ("Phéromone", "Attire toutes les larves dans une zone"),
+                   ("Clonage", "Duplique votre meilleure larve alliée"), ("reprog", "Reprogrammation", "+8% de seuil de conversion et +5 s de durée par rang")],
+    "pharma": [("Antidote", "Fléchette qui purge les effets négatifs et soigne 20%"), ("Nuage de dispersion", "Applique le produit choisi à tous les alliés de la zone"),
+               ("Sérum expérimental", "Les trois produits sans effet secondaire pendant 8 s"), ("dosage", "Dosage précis", "+15% de durée des produits par rang")],
+    "radio": [("Mode Bouclier", "Les émetteurs régénèrent un bouclier sur les alliés"), ("Mode Brouillage", "Les émetteurs ralentissent les larves et brouillent les tours"),
+              ("Surcharge", "6 s d'émetteurs surpuissants, puis 10 s de panne"), ("antenna", "Antennes", "+15% de rayon et d'effet des émetteurs par rang")],
+}
+SECONDARY_NAMES = {"gunner": ("Pipette-blaster", "Grenade"), "tank": ("Coup de vapeur", "Bouclier"),
+                   "healer": ("Sérum", "Zone de soin"), "cryo": ("Jet d'azote", "Grenade cryo"),
+                   "engineer": ("Cloueuse", "Tourelle"),
+                   "bioreactor": ("Bélier hydraulique", "Bouclier de cuve"), "pyro": ("Lance-flammes", "Charge collante (F : détoner)"),
+                   "alchemist": ("Lancer de fiole", "Changer de fiole"), "geneticist": ("Seringue de reprogrammation", "Marqueur génétique"),
+                   "pharma": ("Fléchette", "Changer de produit"), "radio": ("Onde", "Poser un émetteur")}
+ICONS = {"gunner": ["icon_burst", "icon_dash", "icon_burst"], "tank": ["icon_taunt", "icon_dash", "icon_slam"],
+         "healer": ["icon_heal", "icon_bubble", "icon_revive"], "cryo": ["icon_freeze", "icon_icewall", "icon_blizzard"],
+         "engineer": ["icon_repair", "icon_mine", "icon_turret"],
+         "bioreactor": ["icon_purge", "icon_anchor", "icon_reactor"], "pyro": ["icon_barrel", "icon_jet", "icon_fireworks"],
+         "alchemist": ["icon_catalyst", "icon_distill", "icon_magnum"], "geneticist": ["icon_mutation", "icon_pheromone", "icon_clone"],
+         "pharma": ["icon_antidote", "icon_cloud", "icon_serum"], "radio": ["icon_shieldwave", "icon_jam", "icon_surge"]}
+ICON_RMB = {"gunner": "icon_grenade", "tank": "icon_shield", "healer": "icon_heal", "cryo": "icon_freeze", "engineer": "icon_turret",
+            "bioreactor": "icon_shield", "pyro": "icon_sticky", "alchemist": "icon_flask", "geneticist": "icon_mark", "pharma": "icon_dart", "radio": "icon_beacon"}
+
+
+def talent_tree(cls):
+    t = []
+    # arbre : Techniques (a1 -> a2 -> a3, chacune ouvrant son amélioration), Puissance (pow -> passif de classe),
+    # Endurance (vit -> spd -> cdr). "req" = talent parent qu'il faut posséder ; "col"/"row" = position dans l'arbre.
+    reqs = [2, 4, 7]
+    for i in range(3):
+        name, desc = CLASS_TALENTS[cls][i]
+        node = {"id": f"a{i+1}", "name": name, "max": 1, "desc": f"Débloque [{i+1}] : {desc}", "lvl": reqs[i], "icon": ICONS[cls][i], "col": i, "row": i}
+        if i > 0:
+            node["req"] = f"a{i}"
+        t.append(node)
+        t.append({"id": f"a{i+1}p", "name": f"{name} +", "max": 3, "desc": f"+25% d'efficacité de {name} par rang", "req": f"a{i+1}",
+                  "icon": ICONS[cls][i], "col": i, "row": i + 1})
+    pid, pname, pdesc = CLASS_TALENTS[cls][3]
+    common = {c["id"]: dict(c) for c in COMMON_TALENTS}
+    common["pow"].update(col=3, row=0)
+    t.append(common["pow"])
+    t.append({"id": pid, "name": pname, "max": 3, "desc": pdesc, "lvl": 3, "req": "pow", "col": 3, "row": 1})
+    common["vit"].update(col=4, row=0)
+    common["spd"].update(col=4, row=1, req="vit")
+    common["cdr"].update(col=4, row=2, req="spd")
+    t += [common["vit"], common["spd"], common["cdr"]]
+    return t
+
+
+LARVAE = {
+    #            hp   spd  dmg  xp  r   range  rate  threat
+    "larva_1dpf":       dict(hp=30, spd=60, dmg=5, xp=6, r=18, range=0, rate=1.0, tp=1),
+    "larva_3dpf":       dict(hp=65, spd=85, dmg=8, xp=10, r=20, range=0, rate=0.9, tp=1.5),
+    "larva_5dpf":       dict(hp=110, spd=115, dmg=12, xp=15, r=22, range=0, rate=0.8, tp=2),
+    "mutant_spitter":   dict(hp=85, spd=80, dmg=11, xp=18, r=22, range=380, rate=1.6, tp=2.5),
+    "mutant_brute":     dict(hp=520, spd=55, dmg=30, xp=45, r=38, range=0, rate=1.3, tp=5),
+    "mutant_artillery": dict(hp=170, spd=60, dmg=26, xp=32, r=28, range=720, rate=3.5, tp=4),
+}
+
+
+def larva_weights(L):
+    w = {"larva_1dpf": max(1, 12 - L)}
+    if L >= 3: w["larva_3dpf"] = 4 + L * 0.5
+    if L >= 5: w["larva_5dpf"] = 2 + L * 0.6
+    if L >= 6: w["mutant_spitter"] = 1 + (L - 6) * 0.6
+    if L >= 8: w["mutant_brute"] = 0.6 + (L - 8) * 0.3
+    if L >= 10: w["mutant_artillery"] = 0.6 + (L - 10) * 0.35
+    return w
+
+
+def xp_for(lvl):
+    return int(60 * lvl + 22 * lvl ** 2)
+
+
+def threat_for(L):
+    return 50 + 30 * L
+
+
+# =====================================================================================
+#  Géométrie / carte
+# =====================================================================================
+def dist(ax, ay, bx, by):
+    return math.hypot(ax - bx, ay - by)
+
+
+def catmull(points, step=40):
+    out = []
+    pts = [points[0]] + points + [points[-1]]
+    for i in range(1, len(pts) - 2):
+        p0, p1, p2, p3 = pts[i - 1], pts[i], pts[i + 1], pts[i + 2]
+        seg = dist(*p1, *p2)
+        n = max(2, int(seg / step))
+        for k in range(n):
+            t = k / n
+            t2, t3 = t * t, t * t * t
+            x = 0.5 * ((2 * p1[0]) + (-p0[0] + p2[0]) * t + (2 * p0[0] - 5 * p1[0] + 4 * p2[0] - p3[0]) * t2 + (-p0[0] + 3 * p1[0] - 3 * p2[0] + p3[0]) * t3)
+            y = 0.5 * ((2 * p1[1]) + (-p0[1] + p2[1]) * t + (2 * p0[1] - 5 * p1[1] + 4 * p2[1] - p3[1]) * t2 + (-p0[1] + 3 * p1[1] - 3 * p2[1] + p3[1]) * t3)
+            out.append((round(x), round(y)))
+    out.append(tuple(map(round, points[-1])))
+    return out
+
+
+def seg_dist(px, py, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    t = 0 if l2 == 0 else max(0, min(1, ((px - ax) * dx + (py - ay) * dy) / l2))
+    return dist(px, py, ax + t * dx, ay + t * dy)
+
+
+def gen_map(seed):
+    rnd = random.Random(seed)
+    cy = H / 2
+    merge = (MERGE_X, cy + rnd.uniform(-200, 200))
+    # tronc : de la jonction jusqu'au rivage
+    # serpentin : plat au niveau du mur extérieur, puis alterne nord / sud jusqu'à la mer
+    ctrl = [merge, (OUTER_X - 450, merge[1] + rnd.uniform(-60, 60)), (OUTER_X + 500, merge[1] + rnd.uniform(-90, 90))]
+    peaks = []
+    x = OUTER_X + 500
+    north = rnd.random() < 0.5
+    while x < SHORE_X - 1300:
+        x += rnd.uniform(1350, 1850)
+        y = rnd.uniform(480, 1050) if north else rnd.uniform(H - 1050, H - 480)
+        ctrl.append((min(x, SHORE_X - 700), y))
+        peaks.append(len(ctrl) - 1)
+        north = not north
+    ctrl.append((SHORE_X + 250, ctrl[-1][1]))
+    trunk = catmull(ctrl)
+    # branches : jonction -> porte -> labo
+    offs = [-620, 0, 620]
+    gpts, branches = [], []
+    for o in offs:
+        gx, gy = WALL_X + rnd.uniform(-40, 40), cy + o + rnd.uniform(-60, 60)
+        gpts.append((gx, gy))
+        b = catmull([merge, (MERGE_X - 450, (merge[1] + gy) / 2 + o * 0.15), (gx, gy), (WALL_X - 600, cy + o * 0.45), (LAB_RECT[2] + 70, cy + o * 0.22)])
+        branches.append(b)
+    # muraille : d'un bord de la carte a l'autre, passe par les portes
+    wctrl = [(WALL_X + rnd.uniform(-60, 60), -80)]
+    prev = wctrl[0]
+    for g in gpts:
+        wctrl.append(((prev[0] + g[0]) / 2 + rnd.uniform(-90, 90), (prev[1] + g[1]) / 2))
+        wctrl.append(g)
+        prev = g
+    end_ = (WALL_X + rnd.uniform(-60, 60), H + 80)
+    wctrl.append(((prev[0] + end_[0]) / 2 + rnd.uniform(-90, 90), (prev[1] + end_[1]) / 2))
+    wctrl.append(end_)
+    wall = catmull(wctrl, 36)
+    inside_gap = [any(dist(*w, *g) < GATE_HALF for g in gpts) for w in wall]
+    wall_segs = []
+    for i in range(len(wall) - 1):
+        if not inside_gap[i] and not inside_gap[i + 1]:
+            wall_segs.append((*wall[i], *wall[i + 1]))
+    gates = []
+    for g in gpts:
+        idx = [i for i, w in enumerate(wall) if dist(*w, *g) < GATE_HALF]
+        p1, p2 = wall[max(0, idx[0] - 1)], wall[min(len(wall) - 1, idx[-1] + 1)]
+        if p1[1] > p2[1]:
+            p1, p2 = p2, p1
+        gates.append({"x": round((p1[0] + p2[0]) / 2), "y": round((p1[1] + p2[1]) / 2), "p1": p1, "p2": p2})
+    # mur extérieur : barre la carte plus loin vers la mer, une grande porte sur le chemin
+    oi = next(i for i, q in enumerate(trunk) if q[0] >= OUTER_X)
+    og = trunk[oi]
+    octrl = [(OUTER_X + rnd.uniform(-60, 60), -80)]
+    octrl.append(((octrl[0][0] + og[0]) / 2 + rnd.uniform(-90, 90), (octrl[0][1] + og[1]) / 2))
+    octrl.append(og)
+    oend = (OUTER_X + rnd.uniform(-60, 60), H + 80)
+    octrl.append(((og[0] + oend[0]) / 2 + rnd.uniform(-90, 90), (og[1] + oend[1]) / 2))
+    octrl.append(oend)
+    outer = catmull(octrl, 36)
+    ogap = [dist(*w, *og) < GATE_HALF + 20 for w in outer]
+    for i in range(len(outer) - 1):
+        if not ogap[i] and not ogap[i + 1]:
+            wall_segs.append((*outer[i], *outer[i + 1]))
+    idx = [i for i, w in enumerate(outer) if ogap[i]]
+    p1, p2 = outer[max(0, idx[0] - 1)], outer[min(len(outer) - 1, idx[-1] + 1)]
+    if p1[1] > p2[1]:
+        p1, p2 = p2, p1
+    gates.append({"x": round((p1[0] + p2[0]) / 2), "y": round((p1[1] + p2[1]) / 2), "p1": p1, "p2": p2, "outer": True})
+    wall = wall + outer
+    # crêtes rocheuses qui barrent la carte : seul passage = la brèche du chemin, gardée par 2 tours
+    towers, ridges, ridge_segs, ridge_pts = [], [], [], []
+    # crêtes aux sommets des virages (là où le chemin est horizontal)
+    cand = [ctrl[i] for i in peaks if ctrl[i][0] < SHORE_X - 1100]
+    if len(cand) > N_RIDGES:
+        cand = [cand[round(k * (len(cand) - 1) / (N_RIDGES - 1))] for k in range(N_RIDGES)]
+    ridge_idx = []
+    for k, c in enumerate(cand):
+        idx = min(range(len(trunk)), key=lambda i: dist(*trunk[i], *c))
+        ridge_idx.append(idx)
+        px_, py_ = trunk[idx]
+        ph = rnd.uniform(0, 6.28)
+        pts = []
+        y = -80
+        while y <= H + 80:
+            dy = abs(y - py_)
+            taper = min(1.0, max(0.0, (dy - RIDGE_GAP) / 260))
+            x = px_ + taper * (math.sin(y * 0.0045 + ph) * 110 + math.sin(y * 0.013 + ph * 2) * 35)
+            pts.append((round(x), round(y)))
+            y += 40
+        near_t = [q for q in trunk if abs(q[0] - px_) < 600]
+        gap = [min(dist(*q, *t) for t in near_t) < RIDGE_GAP + 20 for q in pts]
+        for i in range(len(pts) - 1):
+            if not gap[i] and not gap[i + 1]:
+                ridge_segs.append((*pts[i], *pts[i + 1]))
+        ridge_pts += [q for i, q in enumerate(pts) if not gap[i]]
+        ridges.append({"x": px_, "y": py_, "pts": pts})
+        gi = [i for i, gg in enumerate(gap) if gg]
+        if gi:
+            for q in (pts[max(0, gi[0] - 2)], pts[min(len(pts) - 1, gi[-1] + 2)]):
+                towers.append((round(q[0] + 75), round(q[1])))
+
+    def ridge_dist(px, py):
+        return min((dist(px, py, *q) for q in ridge_pts if abs(q[0] - px) < 400), default=1e9)
+    # chemin de la boutique jusqu'à la porte du labo
+    sx0, sy0, sx1, sy1 = SHOP_RECT
+    shop_path = catmull([(SHOP_C[0], sy1 + 30), (SHOP_C[0] + 170, sy1 + 300), (LAB_RECT[2] + 170, LAB[1] - 180),
+                         (LAB_RECT[2] + 170, LAB_RECT[3] + 120), (LAB[0] + 120, LAB_RECT[3] + 150)])
+    all_path = trunk + [p for b in branches for p in b] + shop_path
+
+    def path_dist(px, py):
+        return min(dist(px, py, *all_path[i]) for i in range(0, len(all_path), 2))
+
+    def near_path(px, py, m):
+        for i in range(0, len(all_path), 2):
+            if abs(all_path[i][0] - px) < m and abs(all_path[i][1] - py) < m and dist(px, py, *all_path[i]) < m:
+                return True
+        return False
+
+    def wall_dist(px, py):
+        return min(dist(px, py, *w) for w in wall)
+
+    # tours de guet : petites plateformes contre les murs, côté joueurs ; un garde tire depuis chacune
+    plateaus = []
+
+    def watch(cx_, cy_):
+        r = WATCH_R
+        poly = [(round(cx_ + math.cos(k / 8 * 6.2832 + 0.39) * r), round(cy_ + math.sin(k / 8 * 6.2832 + 0.39) * r * 0.85)) for k in range(8)]
+        ramp = min(range(8), key=lambda k: (poly[k][0] + poly[(k + 1) % 8][0] + poly[(k + 1) % 8][0] + poly[(k + 2) % 8][0]))
+        return {"c": (round(cx_), round(cy_)), "r": r, "poly": poly, "ramp": ramp, "kind": "watch"}
+
+    def place_watch(gx, gy, offsets):
+        for dx, dy in offsets:
+            cx_, cy_ = gx + dx, gy + dy
+            if not (WATCH_R + 40 < cy_ < H - WATCH_R - 40):
+                continue
+            if near_path(cx_, cy_, WATCH_R + 95) or wall_dist(cx_, cy_) < WATCH_R + 45 or dist(cx_, cy_, *LAB) < 600:
+                continue
+            if any(dist(cx_, cy_, *q["c"]) < WATCH_R * 2 + 40 for q in plateaus):
+                continue
+            plateaus.append(watch(cx_, cy_))
+            return
+
+    for g in gates:
+        if g.get("outer"):
+            for side in (-1, 1):
+                place_watch(g["x"], g["y"], [(-150, side * 270), (-170, side * 380), (-220, side * 220), (-160, side * 520)])
+        else:
+            for side in (-1, 1):
+                place_watch(g["x"], g["y"], [(-150, side * 250), (-170, side * 360), (-230, side * 200), (-330, side * 290), (-150, side * 200), (-300, side * 420), (-150, side * 470)])
+    # extrémités nord et sud de la muraille intérieure
+    for ty in (H * 0.13, H * 0.87):
+        wpt = min((w for w in wall if w[0] < WALL_X + 600), key=lambda w: abs(w[1] - ty))
+        place_watch(wpt[0], wpt[1], [(-150, 0), (-170, 120), (-170, -120), (-260, 0)])
+    guards = [q["c"] for q in plateaus]
+    # balcons du labo (même mécanique que les tours de guet, sans garde)
+    for (ya, yb) in BALCONIES:
+        x1_ = LAB_RECT[2]
+        poly = [(x1_, yb), (x1_, (ya + yb) // 2), (x1_, ya), (x1_ + BALC_W, ya), (x1_ + BALC_W, yb)]
+        plateaus.append({"c": (x1_ + BALC_W // 2, (ya + yb) // 2), "r": 100, "poly": poly, "ramp": 0, "kind": "watch", "balcony": True})
+    tries = 0
+    while len(plateaus) < 26 and tries < 3000:
+        tries += 1
+        r = rnd.uniform(150, 240)
+        px, py = rnd.uniform(1150, SHORE_X - 450), rnd.uniform(r + 80, H - r - 80)
+        if dist(px, py, *LAB) < 650 + r or near_path(px, py, r + 140) or wall_dist(px, py) < r + 110 or ridge_dist(px, py) < r + 140:
+            continue
+        if any(dist(px, py, *t) < r + 170 for t in towers) or any(dist(px, py, q["c"][0], q["c"][1]) < r + q["r"] + 140 for q in plateaus):
+            continue
+        n = 12
+        ph = rnd.uniform(0, 6.28)
+        poly = []
+        for k in range(n):
+            a = k / n * 2 * math.pi
+            rr = r * (1 + 0.13 * math.sin(a * 2 + ph) + 0.07 * math.sin(a * 3 + ph * 2) + rnd.uniform(-0.04, 0.04))
+            poly.append((round(px + math.cos(a) * rr), round(py + math.sin(a) * rr * 0.8)))
+        best, bd = 0, -1
+        for k in range(n):
+            mx, my = (poly[k][0] + poly[(k + 1) % n][0]) / 2, (poly[k][1] + poly[(k + 1) % n][1]) / 2
+            d = path_dist(mx, my) + (60 if my > py else 0)  # rampes plutot vers le bas (visibles)
+            if d > bd:
+                best, bd = k, d
+        plateaus.append({"c": (round(px), round(py)), "r": round(r), "poly": poly, "ramp": best})
+    # decor : bosquets, prairies, plage, eau, mobilier de la cour
+    deco = []
+
+    def free(px, py, path_m=170, allow_top=False):
+        if dist(px, py, *LAB) < 720 or dist(px, py, *SHOP_C) < 430 or near_path(px, py, path_m) or wall_dist(px, py) < 110 or ridge_dist(px, py) < 100:
+            return False
+        if any(dist(px, py, *t) < 170 for t in towers):
+            return False
+        for q in plateaus:
+            d = dist(px, py, *q["c"])
+            if d < q["r"] * 0.5:
+                if not allow_top:
+                    return False
+            elif d < q["r"] * 1.35 + 60:
+                return False
+        return True
+
+    def add(k, px, py, smin=0.8, smax=1.2):
+        deco.append((k, round(px), round(py), round(rnd.uniform(smin, smax), 2)))
+
+    land_x1 = SHORE_X - 520
+    # biomes : une zone entre chaque crête (prairie -> forêt -> marais -> rocailles -> lande -> dunes)
+    bx = [0] + [r["x"] for r in ridges] + [SHORE_X + 400]
+    biomes = [{"x0": bx[i], "x1": bx[i + 1], "k": BIOMES[min(i, len(BIOMES) - 1)]} for i in range(len(bx) - 1)]
+
+    def biome_at(px):
+        for b in biomes:
+            if px < b["x1"]:
+                return b["k"]
+        return biomes[-1]["k"]
+
+    # bosquets (densité et contenu selon le biome)
+    for _ in range(190):
+        cx, cy_ = rnd.uniform(200, land_x1 - 100), rnd.uniform(100, H - 100)
+        bk = biome_at(cx)
+        kinds = BIOME_CLUSTER[bk]
+        if not kinds or (bk not in ("foret",) and rnd.random() < 0.45):
+            continue
+        n = rnd.randint(8, 16) if bk == "foret" else rnd.randint(4, 9)
+        for _k in range(n):
+            a, r = rnd.uniform(0, 6.28), rnd.uniform(0, 280)
+            px, py = cx + math.cos(a) * r, cy_ + math.sin(a) * r * 0.8
+            if 0 < px < land_x1 and 0 < py < H and free(px, py, allow_top=True):
+                add(rnd.choice(kinds), px, py)
+    # tapis végétaux (fleurs, roseaux, herbes sèches...)
+    for _ in range(80):
+        cx, cy_ = rnd.uniform(200, land_x1 - 100), rnd.uniform(100, H - 100)
+        kinds = BIOME_FIELD[biome_at(cx)]
+        for _k in range(rnd.randint(4, 9)):
+            px, py = cx + rnd.uniform(-200, 200), cy_ + rnd.uniform(-150, 150)
+            if 0 < px < land_x1 and 0 < py < H and free(px, py, 120, allow_top=True):
+                add(rnd.choice(kinds), px, py)
+    # éléments isolés
+    rare = ["deco_crate", "deco_aquarium", "deco_barrel", "deco_signpost"]
+    tries = 0
+    while len(deco) < 2600 and tries < 28000:
+        tries += 1
+        px, py = rnd.uniform(0, land_x1), rnd.uniform(0, H)
+        if free(px, py):
+            add(rnd.choice(rare) if rnd.random() < 0.05 else rnd.choice(BIOME_SINGLE[biome_at(px)]), px, py)
+    # plage
+    for _ in range(150):
+        px, py = rnd.uniform(SHORE_X - 480, SHORE_X - 40), rnd.uniform(40, H - 40)
+        if not near_path(px, py, 150):
+            add(rnd.choice(["deco_coral", "deco_coral", "deco_driftwood", "deco_pebbles", "deco_reeds", "deco_rock"]), px, py)
+    # nénuphars dans l'eau peu profonde
+    boss_y = trunk[-1][1]
+    for _ in range(85):
+        px, py = rnd.uniform(SHORE_X + 120, W - 1100), rnd.uniform(60, H - 60)
+        if abs(py - boss_y) > 350 or px < W - 1800:
+            add("deco_lilypad", px, py)
+    # cour du labo : bancs, lampadaires, jardinières
+    x0, y0, x1, y1 = LAB_RECT
+    court = [("deco_lamp", x1 + 60, y1 + 70), ("deco_lamp", x0 - 60, y1 + 70), ("deco_lamp", x0 - 60, y0 - 30), ("deco_lamp", x1 + 60, y0 - 30),
+             ("deco_bench", (x0 + x1) / 2 - 190, y1 + 150), ("deco_bench", (x0 + x1) / 2 + 190, y1 + 150),
+             ("deco_planter", x0 - 120, (y0 + y1) / 2), ("deco_planter", x0 + 80, y0 - 70), ("deco_planter", x1 - 80, y0 - 70),
+             ("deco_planter", (x0 + x1) / 2 - 130, y1 + 230), ("deco_planter", (x0 + x1) / 2 + 130, y1 + 230)]
+    for k, px, py in court:
+        if not near_path(px, py, 70):
+            deco.append((k, round(px), round(py), 1.0))
+    # gros rochers posés le long des crêtes (décor, sans collision : la crête bloque déjà)
+    ridge_rocks = []
+    for q in ridge_pts:
+        if rnd.random() < 0.55 and 0 < q[1] < H:
+            ridge_rocks.append(("deco_rock", round(q[0] + rnd.uniform(-25, 25)), round(q[1] + rnd.uniform(-15, 15)), round(rnd.uniform(1.2, 1.8), 2)))
+    # blocs isolés qui cassent les lignes droites dans les champs
+    for _ in range(200):
+        px, py = rnd.uniform(MERGE_X + 100, SHORE_X - 600), rnd.uniform(80, H - 80)
+        if free(px, py, 200):
+            deco.append(("deco_rock", round(px), round(py), round(rnd.uniform(1.3, 1.9), 2)))
+    obstacles = []
+    for (k, px, py, sc) in deco:
+        r = OBSTACLE_R.get(k)
+        if r:
+            obstacles.append((px, py, round(r * sc)))
+    for (tx, ty) in towers:
+        obstacles.append((tx, ty, 58))
+    deco += ridge_rocks
+    # variations du sol (taches d'herbe, terre, fleurs)
+    blotches = [(round(rnd.uniform(0, SHORE_X)), round(rnd.uniform(0, H)), round(rnd.uniform(60, 220)), rnd.randrange(3)) for _ in range(720)]
+    return {"w": W, "h": H, "trunk": trunk, "branches": branches, "gates": gates, "towers": towers, "deco": deco,
+            "guards": guards, "wall": wall, "wallSegs": wall_segs, "ridgeSegs": ridge_segs, "ridgeIdx": ridge_idx, "biomes": biomes, "obstacles": obstacles, "plateaus": plateaus, "blotches": blotches, "charScale": CHAR_SCALE, "larvaScale": LARVA_SCALE,
+            "lab": LAB, "labR": LAB_R, "chef": CHEF, "healPos": HEAL_POS, "healR": HEAL_R, "labRect": LAB_RECT, "labDoor": LAB_DOOR, "labSegs": lab_segments(),
+            "interior": [(k, x, y, w) for (k, x, y, w, _) in INTERIOR],
+            "shopPath": shop_path, "balconies": BALCONIES, "labWallSegs": lab_segments()[:LAB_WALL_N], "shopRect": SHOP_RECT, "shopDoor": SHOP_DOOR, "shopSegs": shop_segments(), "vendor": VENDOR, "vendorR": VENDOR_R,
+            "shopInterior": [(k, x, y, w) for (k, x, y, w, _) in SHOP_INTERIOR], "shoreX": SHORE_X, "boss": (W - 650, trunk[-1][1]), "seed": seed}
+
+
+def point_in_poly(x, y, poly):
+    inside = False
+    n = len(poly)
+    j = n - 1
+    for i in range(n):
+        xi, yi = poly[i]
+        xj, yj = poly[j]
+        if (yi > y) != (yj > y) and x < (xj - xi) * (y - yi) / ((yj - yi) or 1e-9) + xi:
+            inside = not inside
+        j = i
+    return inside
+
+
+class Colliders:
+    """Segments epais (murailles, falaises) + cercles (piliers), indexes sur une grille."""
+    CELL = 160
+
+    def __init__(self, m):
+        self.segs = []
+        for sg in m["wallSegs"]:
+            self.segs.append((*sg, WALL_HALF))
+        for q in m["plateaus"]:
+            poly, n = q["poly"], len(q["poly"])
+            for k in range(n):
+                if k not in (q["ramp"], (q["ramp"] + 1) % n):
+                    self.segs.append((*poly[k], *poly[(k + 1) % n], 6))
+        for sg in lab_segments():
+            self.segs.append((*sg, 12))
+        for sg in shop_segments():
+            self.segs.append((*sg, 12))
+        for sg in m["ridgeSegs"]:
+            self.segs.append((*sg, RIDGE_HALF))
+        self.circles = []
+        for g in m["gates"]:
+            self.circles.append((*g["p1"], PILLAR_R))
+            self.circles.append((*g["p2"], PILLAR_R))
+        self.circles += [tuple(o) for o in m["obstacles"]]
+        self.cgrid = {}
+        for c in self.circles:
+            for cx in range(int((c[0] - c[2] - 40) // 160), int((c[0] + c[2] + 40) // 160) + 1):
+                for cy_ in range(int((c[1] - c[2] - 40) // 160), int((c[1] + c[2] + 40) // 160) + 1):
+                    self.cgrid.setdefault((cx, cy_), []).append(c)
+        self.grid = {}
+        C = self.CELL
+        for i, (ax, ay, bx, by, h) in enumerate(self.segs):
+            for cx in range(int((min(ax, bx) - 60) // C), int((max(ax, bx) + 60) // C) + 1):
+                for cy_ in range(int((min(ay, by) - 60) // C), int((max(ay, by) + 60) // C) + 1):
+                    self.grid.setdefault((cx, cy_), []).append(i)
+        self.plateaus = m["plateaus"]
+
+    def high(self, x, y):
+        for q in self.plateaus:
+            if abs(x - q["c"][0]) < q["r"] * 1.3 and abs(y - q["c"][1]) < q["r"] * 1.3 and point_in_poly(x, y, q["poly"]):
+                return True
+        return False
+
+    def push(self, x, y, r, extra=()):
+        for _ in range(2):
+            for i in self.grid.get((int(x // self.CELL), int(y // self.CELL)), ()):
+                ax, ay, bx, by, h = self.segs[i]
+                x, y = push_seg(x, y, r + h, ax, ay, bx, by)
+            for (ax, ay, bx, by, h) in extra:
+                x, y = push_seg(x, y, r + h, ax, ay, bx, by)
+            for (cx, cy_, cr) in self.cgrid.get((int(x // 160), int(y // 160)), ()):
+                d = dist(x, y, cx, cy_)
+                if 0 < d < cr + r:
+                    x, y = cx + (x - cx) / d * (cr + r), cy_ + (y - cy_) / d * (cr + r)
+        return x, y
+
+
+def seg_cross(ax, ay, bx, by, cx, cy, dx, dy):
+    """les segments AB et CD se croisent-ils ?"""
+    def o(px, py, qx, qy, rx, ry):
+        return (qx - px) * (ry - py) - (qy - py) * (rx - px)
+    d1, d2 = o(cx, cy, dx, dy, ax, ay), o(cx, cy, dx, dy, bx, by)
+    d3, d4 = o(ax, ay, bx, by, cx, cy), o(ax, ay, bx, by, dx, dy)
+    return (d1 > 0) != (d2 > 0) and (d3 > 0) != (d4 > 0)
+
+
+BUILDINGS = [(LAB_RECT, lab_segments()[:LAB_WALL_N]), (SHOP_RECT, shop_segments()[:5])]
+
+
+def push_seg(x, y, m, ax, ay, bx, by):
+    dx, dy = bx - ax, by - ay
+    l2 = dx * dx + dy * dy
+    t = 0 if l2 == 0 else max(0, min(1, ((x - ax) * dx + (y - ay) * dy) / l2))
+    qx, qy = ax + t * dx, ay + t * dy
+    d = math.hypot(x - qx, y - qy)
+    if d >= m:
+        return x, y
+    if d < 1e-6:
+        ln = math.sqrt(l2) or 1
+        return qx - dy / ln * m, qy + dx / ln * m
+    return qx + (x - qx) / d * m, qy + (y - qy) / d * m
+
+
+# =====================================================================================
+#  Entités
+# =====================================================================================
+class Ent:
+    _id = 0
+
+    def __init__(self):
+        Ent._id += 1
+        self.id = Ent._id
+
+
+class Player(Ent):
+    def __init__(self, name, cls):
+        super().__init__()
+        self.name, self.cls = name[:16] or "Anonyme", cls
+        self.lvl, self.xp, self.points = 1, 0, 0
+        self.talents = {}
+        self.x, self.y = LAB_SPAWN[0] + random.uniform(-60, 60), LAB_SPAWN[1] + random.uniform(-30, 30)
+        self.aim = 0.0
+        self.mx, self.my = self.x + 100, self.y
+        self.keys = 0
+        self.lmb = self.rmb = False
+        self.cd = [0.0] * 5
+        self.state = "alive"  # alive | down | dead
+        self.down_until = 0
+        self.respawn_at = 0
+        self.revive = 0.0
+        self.shield_hp = 0
+        self.shield_until = 0
+        self.dr_until = 0  # bouclier du tank
+        self.burst_until = 0
+        self.dash = None  # (vx, vy, until, dmg)
+        self.hit_set = set()
+        self.at_chef = False
+        self.kills = 0
+        self.dmg_done = 0
+        self.heal_done = 0
+        self.downs = 0
+        self.hp = self.max_hp()
+        self.last_hit = 0
+        self.high = False
+        self.inside = True
+        self.down_t0 = 0
+        # nouvelles classes
+        self.pressure = 0.0      # Bioréacteur
+        self.vat_until = 0       # bouclier de cuve
+        self.anchor_until = 0
+        self.core_until = 0
+        self.fuel = 100.0        # Pyrotechnicien
+        self.last_fire_t = 0
+        self.flame_n = 0
+        self.flask = 0           # Alchimiste : 0 rouge, 1 bleu, 2 vert
+        self.catalyst = False
+        self.magnum_until = 0
+        self.product = 0         # Pharmacologue : 0 adrénaline, 1 stéroïde, 2 anesthésiant
+        self.mode = 0            # Radiologue : 0 amplification, 1 bouclier, 2 brouillage
+        self.emitters = []
+        self.surge_until = 0
+        self.surge_down = 0
+        # effets reçus (produits du Pharmacologue, émetteurs, étourdissement)
+        self.fx_adren = 0
+        self.fx_adren_done = True
+        self.fx_ster = 0
+        self.fx_anest = 0
+        self.fx_fatigue = 0
+        self.fx_serum = 0
+        self.amp_until = 0
+        self.amp_mul = 1.0
+        self.stun_until = 0
+        self.cpos_t = -1  # dernière position envoyée par le client (déplacement géré côté client)
+        self.last_in = 0
+        self.tp_seq = 0   # incrémenté quand le serveur impose une position (respawn, fin de dash, tp)
+        self.ping_cd = 0
+
+    def t(self, k):
+        return self.talents.get(k, 0)
+
+    def max_hp(self):
+        return int(CLASSES[self.cls]["hp"] * (1 + 0.08 * (self.lvl - 1)) * (1 + 0.12 * self.t("vit")))
+
+    def power(self):
+        m = (1 + 0.06 * (self.lvl - 1)) * (1 + 0.08 * self.t("pow"))
+        now = GAME.time
+        ster = self.fx_ster > now or self.fx_serum > now
+        if ster:
+            m *= 1.4
+        if sum(1 for v in (self.fx_adren, self.fx_ster, self.fx_anest) if v > now) >= 2 or self.fx_serum > now:
+            m *= 1.1  # cocktail
+        if self.amp_until > now:
+            m *= self.amp_mul
+        if self.cls == "bioreactor" and (self.pressure > 70 or self.core_until > now):
+            m *= 1.3
+        return m
+
+    def heal_power(self):
+        return self.power() * (1 + 0.15 * self.t("healp"))
+
+    def speed(self):
+        s = CLASSES[self.cls]["spd"] * (1 + 0.05 * self.t("spd"))
+        now = GAME.time
+        if self.fx_adren > now or self.fx_serum > now:
+            s *= 1.35
+        elif self.fx_fatigue > now:
+            s *= 0.8
+        if self.fx_anest > now and self.fx_serum <= now:
+            s *= 0.75
+        if self.x > SHORE_X:
+            s *= 0.75
+        return s
+
+    def cdm(self):
+        return 1 - 0.08 * self.t("cdr")
+
+    def apm(self, i):  # multiplicateur d'efficacité d'une capacité
+        return 1 + 0.25 * self.t(f"a{i}p")
+
+    def armor(self):
+        a = CLASSES[self.cls]["armor"] + 0.06 * self.t("armor")
+        return min(0.7, a)
+
+    def ok(self):
+        return self.state == "alive"
+
+    def frozen(self):
+        """étourdi (overdose, surchauffe) ou ancré : ne peut ni bouger ni agir"""
+        return self.stun_until > GAME.time
+
+    def rooted(self):
+        return self.anchor_until > GAME.time or self.stun_until > GAME.time
+
+    def special(self):
+        c = self.cls
+        if c == "bioreactor":
+            return round(self.pressure)
+        if c == "pyro":
+            return round(self.fuel)
+        if c == "alchemist":
+            return self.flask
+        if c == "pharma":
+            return self.product
+        if c == "radio":
+            return self.mode
+        return 0
+
+
+class Larva(Ent):
+    def __init__(self, kind, L, x, y, route):
+        super().__init__()
+        s = LARVAE[kind]
+        self.kind = kind
+        self.max_hp = self.hp = s["hp"] * 2.4 * (1 + 0.14 * (L - 1))
+        self.dmg = s["dmg"] * (1 + 0.09 * (L - 1))
+        self.spd = s["spd"] * 1.15 * random.uniform(0.9, 1.1) * (1 + 0.015 * (L - 1))
+        self.r, self.range, self.rate, self.xp = s["r"] * LARVA_SCALE, s["range"], s["rate"], s["xp"] * (1 + 0.12 * (L - 1))
+        self.tp = s["tp"]
+        self.x, self.y = x, y
+        self.route = route
+        self.wp = 0
+        self.a = math.pi
+        self.atk_cd = random.uniform(0, 1)
+        self.slow_until = 0
+        self.slow_f = 1
+        self.frozen_until = 0
+        self.taunt = None
+        self.taunt_until = 0
+        self.target = None
+        self.last_attacker = None
+        self.ally_until = 0     # convertie par le Généticien
+        self.ally_owner = None
+        self.vuln_until = 0     # marquée / acide : dégâts reçus augmentés
+        self.vuln_mul = 1.0
+
+
+class Proj(Ent):
+    def __init__(self, x, y, a, spd, life, dmg, team, kind, owner=None, r=8, pierce=0, heal=0, slow=0):
+        super().__init__()
+        self.x, self.y = x, y
+        self.vx, self.vy = math.cos(a) * spd, math.sin(a) * spd
+        self.life = life
+        self.dmg, self.team, self.kind, self.owner, self.r = dmg, team, kind, owner, r
+        self.pierce, self.heal, self.slow = pierce, heal, slow
+        self.hit = set()
+        self.buff = None     # fléchettes du Pharmacologue (0/1/2, "antidote", "serum")
+        self.conv = False    # seringue du Généticien
+        self.mark = False    # marqueur génétique
+
+
+# =====================================================================================
+#  Partie
+# =====================================================================================
+class Game:
+    def __init__(self):
+        self.players = {}  # id -> Player
+        self.reset()
+
+    def reset(self):
+        self.phase = "lobby"  # lobby | play | win | lose
+        self.map = gen_map(random.randint(0, 10 ** 9))
+        m = self.map
+        self.routes = [list(reversed(m["trunk"])) + b[1:] for b in m["branches"]]
+        self.gate_idx = []  # index du waypoint de porte dans chaque route
+        for k, r in enumerate(self.routes):
+            g = m["gates"][k]
+            self.gate_idx.append(min(range(len(r)), key=lambda i: dist(*r[i], g["x"], g["y"])))
+        self.col = Colliders(m)
+        self.lab_hp = self.lab_max = 4000
+        self.credits = 100
+        self.fires, self.barrels, self.charges, self.puddles, self.rzones, self.lures = [], [], [], [], [], []
+        self.n_allied = 0
+        self.path_grid = {}
+        for pl in [m["trunk"], *m["branches"], m.get("shopPath", [])]:
+            for (x_, y_) in pl:
+                self.path_grid.setdefault((int(x_ // 100), int(y_ // 100)), []).append((x_, y_))
+        self.up = {it["id"]: 0 for it in SHOP_ITEMS}
+        self.goo = []
+        tr = m["trunk"]
+        oi = next(i for i, q in enumerate(tr) if q[0] >= OUTER_X + 250)
+        r1 = max(oi + 8, (m["ridgeIdx"][0] if m["ridgeIdx"] else oi + 40) - 6)
+        self.goo_spots = [tr[oi + round((r1 - oi) * k / 5)] for k in range(6)]
+        x0_, y0_, x1_, y1_ = LAB_RECT
+        self.ally_paths = [[HEAL_POS, (LAB[0], y1_ - 70), (LAB[0], y1_ + 110), (x1_ + 130, y1_ + 130)] + list(reversed(b)) + tr[1:] for b in m["branches"]]
+        self.ally_caps = [max(i for i, q in enumerate(ap) if q[0] < OUTER_X + 900) for ap in self.ally_paths]
+        self.gates = [{"x": g["x"], "y": g["y"], "p1": g["p1"], "p2": g["p2"], "hp": 2400 if g.get("outer") else 1500, "max": 2400 if g.get("outer") else 1500,
+                       "open": 0.0, "want": False} for g in m["gates"]]
+        og = self.gates[3]
+        self.outer_idx = min(range(len(self.routes[0])), key=lambda i: dist(*self.routes[0][i], og["x"], og["y"]))
+        self.guards = [{"x": x, "y": y, "cd": random.uniform(0, 1), "a": 0.0} for (x, y) in m["guards"]]
+        self.towers = [{"x": t[0], "y": t[1], "hp": 1300 * (1 + 0.28 * i), "max": 1300 * (1 + 0.28 * i), "cd": 0, "i": i} for i, t in enumerate(m["towers"])]
+        bx, by = m["boss"]
+        self.boss = {"x": bx, "y": by, "hp": 45000, "max": 45000, "cd": 4, "pattern": 0, "awake": False}
+        self.larvae = {}
+        self.projs = {}
+        self.lobs = []  # {x,y,t,dmg,r,team,owner,kind}
+        self.turrets = {}
+        self.mines = {}
+        self.zones = {}
+        self.walls = {}
+        self.events = []
+        self.threat_lvl = 1
+        self.threat_pts = 0.0
+        self.spawn_cd = 3
+        self.time = 0
+        self.t0 = 0
+        self.lab_alert = 0
+        self.gate_alert = [0, 0, 0, 0]
+        self.stats = {}
+        self.players = {k: v for k, v in self.players.items() if not getattr(v, "ai", False)}
+        for p in list(self.players.values()):
+            self.reset_player(p)
+
+    def reset_player(self, p):
+        np_ = Player(p.name, p.cls)
+        np_.id = p.id
+        self.players[p.id] = np_
+        return np_
+
+    # ------------------------------------------------------------------ utilitaires
+    def ev(self, **e):
+        self.events.append(e)
+
+    def announce(self, msg, color="#fff", snd=None):
+        self.ev(e="ann", m=msg, c=color, s=snd)
+
+    def start(self):
+        if self.phase != "lobby":
+            return
+        self.phase = "play"
+        self.t0 = self.time
+        n = max(1, len(self.players))
+        self.boss["max"] = self.boss["hp"] = 45000 * (0.6 + 0.4 * n)
+        for t in self.towers:
+            t["max"] = t["hp"] = t["max"] * (0.7 + 0.3 * n)
+        self.announce("Les larves remontent depuis la mer : environ 1 minute pour vous préparer !", "#ffd34d", "threat_up")
+        # vague initiale déjà en route le long du chemin
+        r0 = self.routes[0]
+        trunk_len = len(self.map["trunk"])
+        for _ in range(INITIAL_LARVAE):
+            i = random.randint(0, self.path_spawn_max())
+            self.spawn_on_path(random.choice(["larva_1dpf", "larva_1dpf", "larva_3dpf"]), i)
+
+    def add_player(self, name, cls):
+        if cls not in CLASSES:
+            cls = "gunner"
+        p = Player(name, cls)
+        if self.phase == "play" and self.players:
+            avg = sum(q.lvl for q in self.players.values()) / len(self.players)
+            pass  # on commence toujours niveau 1
+        self.players[p.id] = p
+        return p
+
+    def level_up(self, p, silent=False):
+        p.lvl += 1
+        p.points += 1
+        p.hp = min(p.max_hp(), p.hp + p.max_hp() * 0.25)
+        if not silent:
+            self.ev(e="lvl", id=p.id, x=p.x, y=p.y)
+
+    def give_xp(self, x, y, amount, owner=None):
+        got = False
+        for p in self.players.values():
+            if p.state != "dead" and dist(p.x, p.y, x, y) < 1100:
+                self.add_xp(p, amount)
+                got = True
+        if not got and owner and owner in self.players:
+            self.add_xp(self.players[owner], amount)
+
+    def add_xp(self, p, amount):
+        if p.lvl >= 30:
+            return
+        p.xp += amount
+        while p.xp >= xp_for(p.lvl) and p.lvl < 30:
+            p.xp -= xp_for(p.lvl)
+            self.level_up(p)
+
+    def add_threat(self, pts):
+        self.threat_pts += pts
+        while self.threat_pts >= threat_for(self.threat_lvl):
+            self.threat_pts -= threat_for(self.threat_lvl)
+            self.threat_lvl += 1
+            msg = f"Menace niveau {self.threat_lvl}"
+            L = self.threat_lvl
+            if L == 3: msg += " — larves 3dpf"
+            if L == 5: msg += " — larves 5dpf"
+            if L == 6: msg += " — MUTATION : cracheuses !"
+            if L == 8: msg += " — MUTATION : brutes cuirassées !"
+            if L == 10: msg += " — MUTATION : artilleuses !"
+            self.announce(msg, "#ff5d5d", "threat_up")
+
+    # ------------------------------------------------------------------ dégâts
+    def hurt_player(self, p, dmg, src=None):
+        if not p.ok():
+            return
+        now = self.time
+        dmg *= 1 - p.armor()
+        if p.fx_anest > now:
+            dmg *= 0.5
+        elif p.fx_ster > now and p.fx_serum <= now:
+            dmg *= 1.15
+        if p.anchor_until > now:
+            dmg *= 0.6
+        if p.cls == "bioreactor" and p.core_until <= now:
+            p.pressure = min(100, p.pressure + dmg * 0.5 * (2 if p.vat_until > now else 1) * (1 - 0.15 * p.t("ventil")))
+        if p.dr_until > now:
+            dmg *= 0.35
+        if p.shield_until > now and p.shield_hp > 0:
+            a = min(p.shield_hp, dmg)
+            p.shield_hp -= a
+            dmg -= a
+        if dmg <= 0:
+            return
+        p.hp -= dmg
+        p.last_hit = now
+        self.ev(e="hurt", id=p.id, v=round(dmg))
+        if p.hp <= 0:
+            p.hp = 0
+            p.state = "down"
+            p.down_until = now + DOWN_MAX
+            p.down_t0 = now
+            p.revive = 0
+            p.downs += 1
+            self.announce(f"{p.name} est à terre ! Allez le relever !", "#ff8080", "hurt")
+
+    def heal_player(self, p, amt, src=None):
+        if not p.ok():
+            return 0
+        m = p.max_hp()
+        h = min(amt, m - p.hp)
+        if h > 0:
+            p.hp += h
+            self.ev(e="heal", x=round(p.x), y=round(p.y), v=round(h))
+            if src and src in self.players:
+                self.players[src].heal_done += h
+        return h
+
+    def hurt_larva(self, l, dmg, owner=None, crit=False):
+        if l.id not in self.larvae:
+            return
+        if l.vuln_until > self.time:
+            dmg *= l.vuln_mul
+        if owner in self.players:
+            o = self.players[owner]
+            if o.cls == "gunner" and random.random() < 0.08 * o.t("crit"):
+                dmg *= 2
+                crit = True
+            o.dmg_done += min(dmg, l.hp)
+        l.hp -= dmg
+        l.last_attacker = owner
+        self.ev(e="dmg", i=l.id, o=owner, x=round(l.x), y=round(l.y - l.r), v=round(dmg), c=1 if crit else 0)
+        if l.hp <= 0:
+            del self.larvae[l.id]
+            self.ev(e="die", x=round(l.x), y=round(l.y), k=l.kind, a=round(l.a, 1))
+            if l.ally_until:  # une larve alliée qui meurt ne rapporte rien
+                return
+            self.add_threat(l.tp)
+            self.credits += max(1, round(l.tp * 2))
+            self.give_xp(l.x, l.y, l.xp, owner)
+            if owner in self.players:
+                self.players[owner].kills += 1
+
+    def hurt_tower(self, t, dmg, owner=None):
+        if t["hp"] <= 0:
+            return
+        t["hp"] -= dmg
+        if owner in self.players:
+            self.players[owner].dmg_done += dmg
+        self.ev(e="dmg", ti=t["i"], o=owner, x=round(t["x"]), y=round(t["y"] - 80), v=round(dmg), c=0)
+        if t["hp"] <= 0:
+            t["hp"] = 0
+            self.ev(e="boom", x=t["x"], y=t["y"], r=220, k="tower")
+            left = sum(1 for q in self.towers if q["hp"] > 0)
+            self.announce(f"Tour zebrafish détruite ! ({left} restante{'s' if left > 1 else ''}) — la menace explose !", "#7fd7ff", "tower_destroyed")
+            self.give_xp(t["x"], t["y"], 200 * (1 + t["i"] * 0.3), owner)
+            self.credits += 80
+            self.add_threat(threat_for(self.threat_lvl) * 0.65 + 25)
+            if left == 0:
+                self.announce("Le bouclier de la Reine Larve est tombé ! À l'assaut de la mer !", "#ffd34d", "boss_roar")
+
+    def hurt_boss(self, dmg, owner=None):
+        b = self.boss
+        if any(t["hp"] > 0 for t in self.towers):
+            self.ev(e="dmg", x=round(b["x"]), y=round(b["y"] - 200), v=0, c=2)
+            return
+        b["hp"] -= dmg
+        if owner in self.players:
+            self.players[owner].dmg_done += dmg
+        self.ev(e="dmg", bi=1, o=owner, x=round(b["x"] + random.uniform(-120, 120)), y=round(b["y"] - 160), v=round(dmg), c=0)
+        if b["hp"] <= 0 and self.phase == "play":
+            b["hp"] = 0
+            self.phase = "win"
+            self.ev(e="boom", x=b["x"], y=b["y"], r=500, k="boss")
+            self.announce("VICTOIRE ! La Reine Larve est vaincue !", "#7dff8a", "victory")
+
+    def hurt_struct(self, kind, idx, dmg):
+        now = self.time
+        if kind == "gate":
+            g = self.gates[idx]
+            if g["hp"] <= 0:
+                return
+            g["hp"] -= dmg
+            self.ev(e="gh", i=idx)
+            if now - self.gate_alert[idx] > 12:
+                self.gate_alert[idx] = now
+                self.announce(f"La porte {GATE_NAMES[idx]} est attaquée !", "#ffb347", "gate_hit")
+            if g["hp"] <= 0:
+                g["hp"] = 0
+                self.ev(e="boom", x=g["x"], y=g["y"], r=160, k="gate")
+                self.announce(f"La porte {GATE_NAMES[idx]} est tombée !", "#ff5d5d", "explosion")
+        elif kind == "lab":
+            self.lab_hp -= dmg
+            if now - self.lab_alert > 10:
+                self.lab_alert = now
+                self.announce("Le Bionolab est attaqué !", "#ff5d5d", "threat_up")
+            if self.lab_hp <= 0 and self.phase == "play":
+                self.lab_hp = 0
+                self.phase = "lose"
+                self.ev(e="boom", x=LAB[0], y=LAB[1], r=400, k="lab")
+                self.announce("DÉFAITE… Le Bionolab est envahi par les larves.", "#ff5d5d", "defeat")
+        elif kind == "turret":
+            t = self.turrets.get(idx)
+            if t:
+                t["hp"] -= dmg
+                if t["hp"] <= 0:
+                    del self.turrets[idx]
+                    self.ev(e="boom", x=t["x"], y=t["y"], r=90, k="small")
+        elif kind == "wall":
+            w = self.walls.get(idx)
+            if w:
+                w["hp"] -= dmg
+                if w["hp"] <= 0:
+                    del self.walls[idx]
+                    self.ev(e="shatter", x=(w["x1"] + w["x2"]) / 2, y=(w["y1"] + w["y2"]) / 2)
+
+    def aoe(self, x, y, r, dmg, owner=None, stun=0, team="p", slow=0):
+        if team == "p":
+            for l in list(self.larvae.values()):
+                if l.ally_until:
+                    continue
+                if dist(l.x, l.y, x, y) < r + l.r:
+                    if stun:
+                        l.frozen_until = max(l.frozen_until, self.time + stun)
+                    if slow:
+                        self.slow(l, slow, 2)
+                    if dmg:
+                        self.hurt_larva(l, dmg, owner)
+            for t in self.towers:
+                if t["hp"] > 0 and dist(t["x"], t["y"], x, y) < r + 60 and dmg:
+                    self.hurt_tower(t, dmg, owner)
+            b = self.boss
+            if dist(b["x"], b["y"], x, y) < r + 230 and dmg:
+                self.hurt_boss(dmg, owner)
+        else:
+            for p in self.players.values():
+                if p.ok() and dist(p.x, p.y, x, y) < r + 20:
+                    self.hurt_player(p, dmg)
+            for tid, t in list(self.turrets.items()):
+                if dist(t["x"], t["y"], x, y) < r + 25:
+                    self.hurt_struct("turret", tid, dmg)
+
+    def slow(self, l, f, dur, owner=None):
+        o = self.players.get(owner)
+        if o:
+            dur *= 1 + 0.2 * o.t("slowp")
+        l.slow_until = max(l.slow_until, self.time + dur)
+        l.slow_f = min(l.slow_f if l.slow_until > self.time else 1, f)
+
+    def fire(self, x, y, a, spd, life, dmg, team, kind, owner=None, hi=None, **kw):
+        if team == "p":
+            if hi is None and owner in self.players:
+                hi = self.players[owner].high
+            if hi:
+                life *= 1.3
+                dmg *= 1.15
+        pr = Proj(x, y, a, spd, life, dmg, team, kind, owner, **kw)
+        self.projs[pr.id] = pr
+        self.ev(e="p", id=pr.id, x=round(x), y=round(y), vx=round(pr.vx), vy=round(pr.vy), l=round(life, 2), k=kind,
+                o=owner if (team == "p" and owner in self.players and kind != "nail_t") else None)
+        return pr
+
+    def lob(self, x0, y0, x1, y1, dur, dmg, r, team, kind, owner=None, stun=0):
+        self.lobs.append({"x": x1, "y": y1, "t": self.time + dur, "dmg": dmg, "r": r, "team": team, "kind": kind, "owner": owner, "stun": stun})
+        self.ev(e="lob", x0=round(x0), y0=round(y0), x1=round(x1), y1=round(y1), d=dur, k=kind, r=r)
+
+    # ------------------------------------------------------------------ actions joueurs
+    def use(self, p, slot, mx, my):
+        """slot 0 = clic gauche, 1 = clic droit, 2..4 = capacités 1..3"""
+        if not p.ok() or self.phase != "play":
+            return
+        now = self.time
+        if p.cd[slot] > now:
+            return
+        if slot >= 2 and p.t(f"a{slot-1}") == 0:
+            return
+        cls = p.cls
+        base_cd = COOLDOWNS[cls][slot] * (p.cdm() if slot > 0 else 1)
+        a = math.atan2(my - p.y, mx - p.x)
+        # les projectiles partent du canon (à hauteur du fusil) et visent le curseur depuis ce point
+        ga = math.atan2(my - (p.y - GUN_H), mx - p.x)
+        gx0, gy0 = p.x + math.cos(ga) * 26, p.y - GUN_H + math.sin(ga) * 16
+        pw = p.power()
+        dmx, dmy = mx - p.x, my - p.y
+        dd = math.hypot(dmx, dmy)
+        ok = True
+
+        def clamp_target(maxd):
+            if dd <= maxd:
+                return mx, my
+            return p.x + dmx / dd * maxd, p.y + dmy / dd * maxd
+
+        if p.frozen():
+            return
+        if p.fx_adren > now or p.fx_serum > now:
+            base_cd *= 0.74
+        if cls in NEW_CLASSES:
+            ok = self.use_new(p, slot, mx, my, a, pw, clamp_target, now, (gx0, gy0, ga))
+        elif cls == "gunner":
+            if slot == 0:
+                if p.burst_until > now:
+                    base_cd /= 2.5
+                self.fire(gx0, gy0, ga + random.uniform(-0.04, 0.04), 950, 0.72, 14 * pw, "p", "bullet", p.id)
+            elif slot == 1:
+                tx, ty = clamp_target(520)
+                self.lob(p.x, p.y, tx, ty, 0.6, 65 * pw, 125, "p", "grenade", p.id)
+            elif slot == 2:
+                p.burst_until = now + 4 * p.apm(1)
+                self.ev(e="buff", id=p.id, k="burst", d=4 * p.apm(1))
+            elif slot == 3:
+                mvx = (1 if p.keys & 8 else 0) - (1 if p.keys & 2 else 0)
+                mvy = (1 if p.keys & 4 else 0) - (1 if p.keys & 1 else 0)
+                da = math.atan2(mvy, mvx) if (mvx or mvy) else a
+                sp = 1100 * (1 + 0.1 * p.t("a2p"))
+                p.dash = (math.cos(da) * sp, math.sin(da) * sp, now + 0.25, 0)
+                p.shield_until = max(p.shield_until, now + 0.3)
+                p.shield_hp = max(p.shield_hp, 9999)
+                self.ev(e="fx", k="dash", x=round(p.x), y=round(p.y))
+            elif slot == 4:
+                self.fire(gx0, gy0, ga, 1300, 0.9, 150 * pw * p.apm(3), "p", "pierce", p.id, r=22, pierce=99)
+        elif cls == "tank":
+            if slot == 0:
+                dmg = 22 * pw
+                for l in list(self.larvae.values()):
+                    d = dist(l.x, l.y, p.x, p.y)
+                    if d < 140 + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < 0.95:
+                        self.hurt_larva(l, dmg, p.id)
+                        if l.id in self.larvae and l.kind != "mutant_brute":
+                            l.x += math.cos(a) * 40
+                            l.y += math.sin(a) * 40
+                for t in self.towers:
+                    if t["hp"] > 0 and dist(t["x"], t["y"], p.x, p.y) < 200:
+                        self.hurt_tower(t, dmg, p.id)
+                if dist(self.boss["x"], self.boss["y"], p.x, p.y) < 380:
+                    self.hurt_boss(dmg, p.id)
+                self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=140, w=0.95, k="steam")
+            elif slot == 1:
+                p.dr_until = now + 4
+                self.ev(e="buff", id=p.id, k="shield", d=4)
+            elif slot == 2:
+                dur = 4 * p.apm(1)
+                for l in self.larvae.values():
+                    if dist(l.x, l.y, p.x, p.y) < 420 * p.apm(1) ** 0.5:
+                        l.taunt, l.taunt_until = p.id, now + dur
+                p.dr_until = max(p.dr_until, now + 2)
+                self.ev(e="fx", k="taunt", x=round(p.x), y=round(p.y), r=420)
+            elif slot == 3:
+                p.dash = (math.cos(a) * 1000, math.sin(a) * 1000, now + 0.35, 45 * pw * p.apm(2))
+                p.hit_set = set()
+                self.ev(e="fx", k="dash", x=round(p.x), y=round(p.y))
+            elif slot == 4:
+                r = 230 * (1 + 0.1 * p.t("a3p"))
+                self.aoe(p.x, p.y, r, 80 * pw * p.apm(3), p.id, stun=1.5)
+                self.ev(e="boom", x=round(p.x), y=round(p.y), r=r, k="slam")
+        elif cls == "healer":
+            if slot == 0:
+                self.fire(gx0, gy0, ga, 800, 0.8, 8 * pw, "p", "serum", p.id, heal=17 * p.heal_power(), r=12)
+            elif slot == 1:
+                tx, ty = clamp_target(600)
+                z = Ent()
+                self.zones[z.id] = {"id": z.id, "k": "heal", "x": tx, "y": ty, "r": 160, "until": now + 5, "pw": 13 * p.heal_power(), "owner": p.id}
+            elif slot == 2:
+                for q in self.players.values():
+                    if q.ok() and dist(q.x, q.y, p.x, p.y) < 380:
+                        self.heal_player(q, q.max_hp() * 0.35 * p.apm(1) * p.heal_power() / p.power(), p.id)
+                self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=380)
+            elif slot == 3:
+                best = min((q for q in self.players.values() if q.ok() and dist(q.x, q.y, p.x, p.y) < 650),
+                           key=lambda q: dist(q.x, q.y, mx, my), default=None)
+                if best:
+                    best.shield_hp = 80 * p.apm(2) * p.heal_power()
+                    best.shield_until = now + 6
+                    self.ev(e="buff", id=best.id, k="bubble", d=6)
+                else:
+                    ok = False
+            elif slot == 4:
+                n = 0
+                for q in self.players.values():
+                    if q.state == "down" and dist(q.x, q.y, p.x, p.y) < 450 * p.apm(3) ** 0.5:
+                        self.revive_player(q, 0.5)
+                        n += 1
+                for q in self.players.values():
+                    if q.ok() and dist(q.x, q.y, p.x, p.y) < 450:
+                        self.heal_player(q, q.max_hp() * 0.2, p.id)
+                self.ev(e="fx", k="revive", x=round(p.x), y=round(p.y), r=450)
+        elif cls == "cryo":
+            if slot == 0:
+                rng = 230
+                for l in list(self.larvae.values()):
+                    if dist(l.x, l.y, p.x, p.y) < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < 0.42:
+                        self.slow(l, 0.55, 1.0, p.id)
+                        self.hurt_larva(l, 7 * pw, p.id)
+                for t in self.towers:
+                    if t["hp"] > 0 and dist(t["x"], t["y"], p.x, p.y) < rng + 60:
+                        self.hurt_tower(t, 7 * pw, p.id)
+                if dist(self.boss["x"], self.boss["y"], p.x, p.y) < rng + 230:
+                    self.hurt_boss(7 * pw, p.id)
+                self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=rng, w=0.42, k="cryo")
+            elif slot == 1:
+                tx, ty = clamp_target(520)
+                self.lob(p.x, p.y, tx, ty, 0.5, 40 * pw, 140, "p", "cryonade", p.id, stun=1.2)
+            elif slot == 2:
+                tx, ty = clamp_target(550)
+                r = 190 * (1 + 0.1 * p.t("a1p"))
+                dur = 2.5 * p.apm(1) * (1 + 0.2 * p.t("slowp"))
+                for l in self.larvae.values():
+                    if dist(l.x, l.y, tx, ty) < r + l.r:
+                        l.frozen_until = max(l.frozen_until, now + (dur * 0.5 if l.kind == "mutant_brute" else dur))
+                self.ev(e="boom", x=round(tx), y=round(ty), r=r, k="freeze")
+            elif slot == 3:
+                tx, ty = clamp_target(450)
+                pa = a + math.pi / 2
+                half = 170 * (1 + 0.15 * p.t("a2p"))
+                w = Ent()
+                self.walls[w.id] = {"id": w.id, "x1": tx + math.cos(pa) * half, "y1": ty + math.sin(pa) * half,
+                                    "x2": tx - math.cos(pa) * half, "y2": ty - math.sin(pa) * half,
+                                    "hp": 450 * p.apm(2) * pw, "max": 450 * p.apm(2) * pw, "until": now + 7 * p.apm(2)}
+                self.ev(e="fx", k="wall", x=round(tx), y=round(ty))
+            elif slot == 4:
+                tx, ty = clamp_target(600)
+                z = Ent()
+                self.zones[z.id] = {"id": z.id, "k": "blizzard", "x": tx, "y": ty, "r": 270, "until": now + 6 * p.apm(3) ** 0.5,
+                                    "pw": 22 * pw * p.apm(3), "owner": p.id}
+        elif cls == "engineer":
+            if slot == 0:
+                self.fire(gx0, gy0, ga + random.uniform(-0.05, 0.05), 900, 0.7, 10 * pw, "p", "nail", p.id)
+            elif slot == 1:
+                tx, ty = clamp_target(220)
+                mine = [t for t in self.turrets.values() if t["owner"] == p.id]
+                maxn = 2 + p.t("turrets")
+                if len(mine) >= maxn:
+                    oldest = min(mine, key=lambda t: t["born"])
+                    del self.turrets[oldest["id"]]
+                    self.ev(e="boom", x=oldest["x"], y=oldest["y"], r=60, k="small")
+                e = Ent()
+                hp = 170 * (1 + 0.2 * p.t("turrets")) * pw
+                self.turrets[e.id] = {"id": e.id, "x": tx, "y": ty, "hp": hp, "max": hp, "owner": p.id, "cd": 0.5, "a": a, "born": now, "pw": pw, "hi": self.col.high(tx, ty)}
+                self.ev(e="fx", k="build", x=round(tx), y=round(ty))
+            elif slot == 2:
+                amt = 260 * p.apm(1) * pw
+                for g in self.gates:
+                    if dist(g["x"], g["y"], p.x, p.y) < 360 and g["hp"] < g["max"]:
+                        g["hp"] = min(g["max"], g["hp"] + amt)  # répare même une porte détruite
+                        self.ev(e="heal", x=round(g["x"]), y=round(g["y"]), v=round(amt))
+                if dist(*LAB, p.x, p.y) < 360 + LAB_R:
+                    self.lab_hp = min(self.lab_max, self.lab_hp + amt * 0.6)
+                    self.ev(e="heal", x=round(LAB[0]), y=round(LAB[1]), v=round(amt * 0.6))
+                for t in self.turrets.values():
+                    if dist(t["x"], t["y"], p.x, p.y) < 360:
+                        t["hp"] = min(t["max"], t["hp"] + amt)
+                for w in self.walls.values():
+                    w["until"] += 2
+                self.ev(e="fx", k="repair", x=round(p.x), y=round(p.y), r=360)
+            elif slot == 3:
+                mine = [m for m in self.mines.values() if m["owner"] == p.id]
+                if len(mine) >= 6:
+                    del self.mines[min(mine, key=lambda m: m["arm"])["id"]]
+                e = Ent()
+                self.mines[e.id] = {"id": e.id, "x": p.x, "y": p.y, "owner": p.id, "arm": now + 0.6, "dmg": 130 * pw * p.apm(2)}
+            elif slot == 4:
+                for t in self.turrets.values():
+                    if t["owner"] == p.id:
+                        t["over"] = now + 6 * p.apm(3)
+                self.ev(e="buff", id=p.id, k="overload", d=6)
+        if ok:
+            p.cd[slot] = now + base_cd
+            if slot > 0:
+                self.ev(e="cast", id=p.id, s=slot)
+            elif cls in ("gunner", "engineer", "healer", "tank", "geneticist", "pharma", "radio", "bioreactor"):
+                self.ev(e="shot", id=p.id)
+
+    # ------------------------------------------------------------------ nouvelles classes
+    def use_new(self, p, slot, mx, my, a, pw, clamp_target, now, gun):
+        cls = p.cls
+        ox, oy, ga = gun
+        if cls == "bioreactor":
+            if slot == 0:
+                dmg = 26 * pw
+                for l in list(self.larvae.values()):
+                    if not l.ally_until and dist(l.x, l.y, p.x, p.y) < 150 + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < 0.8:
+                        self.hurt_larva(l, dmg, p.id)
+                        if l.id in self.larvae and l.kind != "mutant_brute":
+                            l.x += math.cos(a) * 55
+                            l.y += math.sin(a) * 55
+                for t in self.towers:
+                    if t["hp"] > 0 and dist(t["x"], t["y"], p.x, p.y) < 210:
+                        self.hurt_tower(t, dmg, p.id)
+                if dist(self.boss["x"], self.boss["y"], p.x, p.y) < 390:
+                    self.hurt_boss(dmg, p.id)
+                if p.core_until <= now:
+                    p.pressure = min(100, p.pressure + 6 * (1 - 0.15 * p.t("ventil")))
+                self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=150, w=0.8, k="steam")
+            elif slot == 1:
+                p.dr_until = now + 3
+                p.vat_until = now + 3
+                self.ev(e="buff", id=p.id, k="shield", d=3)
+            elif slot == 2:
+                P = p.pressure
+                r = 120 + P * 1.7
+                self.aoe(p.x, p.y, r, pw * (20 + P * 1.25) * p.apm(1), p.id, stun=0.5 if P > 60 else 0)
+                for l in self.larvae.values():
+                    d = dist(l.x, l.y, p.x, p.y)
+                    if not l.ally_until and 0 < d < r and l.kind != "mutant_brute":
+                        l.x += (l.x - p.x) / d * 90
+                        l.y += (l.y - p.y) / d * 90
+                p.pressure = 0
+                self.ev(e="boom", x=round(p.x), y=round(p.y), r=round(r), k="purge")
+            elif slot == 3:
+                dur = 5 * p.apm(2) ** 0.5
+                p.anchor_until = now + dur
+                for l in self.larvae.values():
+                    if not l.ally_until and dist(l.x, l.y, p.x, p.y) < 460:
+                        l.taunt, l.taunt_until = p.id, now + dur
+                self.ev(e="fx", k="taunt", x=round(p.x), y=round(p.y), r=460)
+            elif slot == 4:
+                p.core_until = now + 6 * p.apm(3) ** 0.5
+                self.ev(e="buff", id=p.id, k="core", d=6)
+            return True
+        if cls == "pyro":
+            cb = 1 + 0.2 * p.t("combust")
+            if slot == 0:
+                if p.fuel < 4:
+                    return False
+                p.fuel -= 4
+                p.last_fire_t = now
+                rng = 205
+                for l in list(self.larvae.values()):
+                    if not l.ally_until and dist(l.x, l.y, p.x, p.y) < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < 0.45:
+                        self.hurt_larva(l, 9 * pw * cb, p.id)
+                for t in self.towers:
+                    if t["hp"] > 0 and dist(t["x"], t["y"], p.x, p.y) < rng + 60:
+                        self.hurt_tower(t, 9 * pw * cb, p.id)
+                if dist(self.boss["x"], self.boss["y"], p.x, p.y) < rng + 230:
+                    self.hurt_boss(9 * pw * cb, p.id)
+                p.flame_n += 1
+                if p.flame_n % 3 == 0:
+                    self.add_fire(p.x + math.cos(a) * 160, p.y + math.sin(a) * 160, 18 * pw * cb, p.id)
+                for bl in list(self.barrels):
+                    if dist(bl["x"], bl["y"], p.x + math.cos(a) * 120, p.y + math.sin(a) * 120) < bl["r"] + 80:
+                        self.detonate_barrel(bl)
+                self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=rng, w=0.45, k="fire")
+                return True
+            if slot == 1:
+                mine = [c for c in self.charges if c["owner"] == p.id]
+                if len(mine) >= 3:
+                    return False
+                tx, ty = clamp_target(450)
+                tgt = min((l for l in self.larvae.values() if not l.ally_until and dist(l.x, l.y, tx, ty) < 70), key=lambda l: dist(l.x, l.y, tx, ty), default=None)
+                self.charges.append({"owner": p.id, "x": tgt.x if tgt else tx, "y": tgt.y if tgt else ty, "lid": tgt.id if tgt else None, "pw": pw * cb})
+                self.ev(e="fx", k="sticky", x=round(tx), y=round(ty))
+                return True
+            if slot == 2:
+                tx, ty = clamp_target(420)
+                self.barrels.append({"x": tx, "y": ty, "r": 110, "owner": p.id, "until": now + 30, "pw": pw * cb * p.apm(1)})
+                self.ev(e="fx", k="barrel", x=round(tx), y=round(ty))
+                return True
+            if slot == 3:
+                mvx = (1 if p.keys & 8 else 0) - (1 if p.keys & 2 else 0)
+                mvy = (1 if p.keys & 4 else 0) - (1 if p.keys & 1 else 0)
+                da = math.atan2(mvy, mvx) if (mvx or mvy) else a
+                self.aoe(p.x, p.y, 95, 30 * pw * cb, p.id)
+                self.ev(e="boom", x=round(p.x), y=round(p.y), r=95, k="jet")
+                p.dash = (math.cos(da) * 1250, math.sin(da) * 1250, now + 0.28, 40 * pw * cb * p.apm(2))
+                p.hit_set = set()
+                p.hp = max(1, p.hp - 6)
+                return True
+            if slot == 4:
+                tg = sorted((l for l in self.larvae.values() if not l.ally_until and dist(l.x, l.y, p.x, p.y) < 780), key=lambda l: dist(l.x, l.y, p.x, p.y))[:5]
+                if not tg:
+                    tg = []
+                for i in range(5):
+                    if tg:
+                        l = tg[i % len(tg)]
+                        tx, ty = l.x + random.uniform(-30, 30), l.y + random.uniform(-30, 30)
+                    else:
+                        tx, ty = clamp_target(500)
+                        tx += random.uniform(-120, 120)
+                        ty += random.uniform(-120, 120)
+                    self.lob(p.x, p.y, tx, ty, 0.55 + i * 0.15, 55 * pw * cb * p.apm(3), 95, "p", "firework", p.id)
+                return True
+        if cls == "alchemist":
+            pot = 1 + 0.15 * p.t("potency")
+            if slot == 0:
+                tx, ty = clamp_target(520)
+                if p.magnum_until > now:
+                    self.lob(p.x, p.y, tx, ty, 0.45, 18 * pw * pot, 90, "p", "flaskall", p.id)
+                else:
+                    self.lob(p.x, p.y, tx, ty, 0.45, 18 * pw * pot, 90, "p", f"flask{p.flask}", p.id)
+                return True
+            if slot == 1:
+                p.flask = (p.flask + 1) % 3
+                return True
+            if slot == 2:
+                p.catalyst = True
+                self.ev(e="buff", id=p.id, k="catalyst", d=30)
+                return True
+            if slot == 3:
+                mine = [u for u in self.puddles if u["owner"] == p.id and dist(u["x"], u["y"], p.x, p.y) < 520][:5]
+                if not mine:
+                    return False
+                for u in mine:
+                    self.puddles.remove(u)
+                for q in self.players.values():
+                    if q.ok() and dist(q.x, q.y, p.x, p.y) < 460:
+                        self.heal_player(q, q.max_hp() * 0.08 * len(mine) * p.apm(2), p.id)
+                self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=460)
+                return True
+            if slot == 4:
+                p.magnum_until = now + 5 * p.apm(3) ** 0.5
+                self.ev(e="buff", id=p.id, k="magnum", d=5)
+                return True
+        if cls == "geneticist":
+            if slot == 0:
+                pr = self.fire(ox, oy, ga, 760, 0.85, 10 * pw, "p", "syringe", p.id, r=10)
+                pr.conv = True
+                return True
+            if slot == 1:
+                pr = self.fire(ox, oy, ga, 900, 0.85, 6 * pw, "p", "marker", p.id, r=10)
+                pr.mark = True
+                return True
+            if slot == 2:
+                tgt = min((l for l in self.larvae.values() if l.ally_owner == p.id and l.ally_until > now and dist(l.x, l.y, mx, my) < 600),
+                          key=lambda l: dist(l.x, l.y, mx, my), default=None)
+                if not tgt:
+                    return False
+                tgt.kind = "mutant_brute"
+                tgt.max_hp = tgt.hp = max(tgt.max_hp * 3, 900) * p.apm(1)
+                tgt.dmg *= 2.5
+                tgt.r = LARVAE["mutant_brute"]["r"] * LARVA_SCALE
+                tgt.range = 0
+                tgt.ally_until = max(tgt.ally_until, now + 10)
+                self.ev(e="boom", x=round(tgt.x), y=round(tgt.y), r=90, k="mutation")
+                return True
+            if slot == 3:
+                tx, ty = clamp_target(600)
+                self.lures.append({"x": tx, "y": ty, "r": 260, "until": now + 3.5 * p.apm(2) ** 0.5})
+                self.ev(e="fx", k="pheromone", x=round(tx), y=round(ty), r=260)
+                return True
+            if slot == 4:
+                best = max((l for l in self.larvae.values() if l.ally_owner == p.id and l.ally_until > now), key=lambda l: l.max_hp, default=None)
+                if not best:
+                    return False
+                for _ in range(1 + (1 if p.t("a3p") >= 2 else 0)):
+                    c = self.spawn_larva(best.kind, best.rk, best.x + random.uniform(-60, 60), best.y + random.uniform(-60, 60))
+                    c.max_hp = c.hp = best.max_hp
+                    c.dmg, c.r, c.range = best.dmg, best.r, best.range
+                    c.ally_until, c.ally_owner = now + 20 + 5 * p.t("reprog"), p.id
+                self.ev(e="boom", x=round(best.x), y=round(best.y), r=80, k="clone")
+                return True
+        if cls == "pharma":
+            if slot == 0:
+                pr = self.fire(ox, oy, ga, 1050, 0.8, 9 * pw, "p", "dart", p.id, r=10)
+                pr.buff = p.product
+                return True
+            if slot == 1:
+                p.product = (p.product + 1) % 3
+                return True
+            if slot == 2:
+                pr = self.fire(ox, oy, ga, 1050, 0.9, 0, "p", "antidote", p.id, r=12)
+                pr.buff = "antidote"
+                return True
+            if slot == 3:
+                tx, ty = clamp_target(500)
+                self.lob(p.x, p.y, tx, ty, 0.5, 0, 190, "p", f"pcloud{p.product}", p.id)
+                return True
+            if slot == 4:
+                pr = self.fire(ox, oy, ga, 1050, 0.9, 0, "p", "serumx", p.id, r=12)
+                pr.buff = "serum"
+                return True
+        if cls == "radio":
+            if slot == 0:
+                self.fire(ox, oy, ga + random.uniform(-0.03, 0.03), 1100, 0.7, 12 * pw, "p", "wave", p.id, r=12, pierce=1)
+                return True
+            if slot == 1:
+                tx, ty = clamp_target(600)
+                if len(p.emitters) >= 3:
+                    p.emitters.pop(0)
+                p.emitters.append((tx, ty))
+                self.ev(e="fx", k="beacon", x=round(tx), y=round(ty))
+                return True
+            if slot in (2, 3):
+                want = 1 if slot == 2 else 2
+                p.mode = 0 if p.mode == want else want
+                self.ev(e="buff", id=p.id, k=f"mode{p.mode}", d=1)
+                return True
+            if slot == 4:
+                if not p.emitters:
+                    return False
+                p.surge_until = now + 6 * p.apm(3) ** 0.5
+                p.surge_down = p.surge_until + 10
+                self.ev(e="buff", id=p.id, k="surge", d=6)
+                return True
+        return False
+
+    def special(self, p):
+        """touche F : capacité spéciale de classe (détonation des charges du Pyrotechnicien)"""
+        if not p.ok() or p.frozen():
+            return
+        if p.cls == "pyro":
+            mine = [c for c in self.charges if c["owner"] == p.id]
+            for c in mine:
+                self.charges.remove(c)
+                self.aoe(c["x"], c["y"], 130, 85 * c["pw"], p.id)
+                self.add_fire(c["x"], c["y"], 14 * c["pw"], p.id)
+                self.ev(e="boom", x=round(c["x"]), y=round(c["y"]), r=130, k="sticky")
+                for bl in list(self.barrels):
+                    if dist(bl["x"], bl["y"], c["x"], c["y"]) < bl["r"] + 130:
+                        self.detonate_barrel(bl)
+
+    def add_fire(self, x, y, dps, owner, gen=0):
+        if x > SHORE_X or len(self.fires) > 60 or self.path_near(x, y):
+            return
+        for (gx_, gy_, gr_) in self.goo:
+            if dist(x, y, gx_, gy_) < gr_:
+                return
+        if any(dist(x, y, f["x"], f["y"]) < 45 for f in self.fires):
+            return
+        self.fires.append({"x": x, "y": y, "r": 70, "until": self.time + 4.5, "dps": dps, "owner": owner, "gen": gen, "next": self.time + 1})
+
+    def path_near(self, x, y):
+        k = (int(x // 100), int(y // 100))
+        for i in (-1, 0, 1):
+            for j in (-1, 0, 1):
+                for (px_, py_) in self.path_grid.get((k[0] + i, k[1] + j), ()):
+                    if abs(px_ - x) < 95 and abs(py_ - y) < 95:
+                        return True
+        return False
+
+    def detonate_barrel(self, bl):
+        if bl not in self.barrels:
+            return
+        self.barrels.remove(bl)
+        self.aoe(bl["x"], bl["y"], 210, 150 * bl["pw"], bl["owner"])
+        for k in range(5):
+            ang = k * 1.2566
+            self.add_fire(bl["x"] + math.cos(ang) * 90, bl["y"] + math.sin(ang) * 90, 16 * bl["pw"], bl["owner"])
+        self.ev(e="boom", x=round(bl["x"]), y=round(bl["y"]), r=210, k="barrel")
+        for other in list(self.barrels):
+            if dist(other["x"], other["y"], bl["x"], bl["y"]) < 230:
+                self.detonate_barrel(other)
+
+    def apply_product(self, q, prod, src):
+        now = self.time
+        o = self.players.get(src)
+        d = 1 + 0.15 * (o.t("dosage") if o else 0)
+        if prod == "antidote":
+            q.fx_fatigue = 0
+            q.stun_until = 0
+            q.fx_anest = 0 if q.fx_serum <= now else q.fx_anest
+            self.heal_player(q, q.max_hp() * 0.2 * (o.apm(1) if o else 1), src)
+            self.ev(e="buff", id=q.id, k="antidote", d=1)
+            return
+        if prod == "serum":
+            q.fx_serum = now + 8 * (o.apm(3) ** 0.5 if o else 1)
+            self.ev(e="buff", id=q.id, k="serum", d=8)
+            return
+        if prod == 0:
+            q.fx_adren = now + 6 * d
+            q.fx_adren_done = False
+        elif prod == 1:
+            q.fx_ster = now + 6 * d
+        else:
+            q.fx_anest = now + 4 * d
+        self.ev(e="buff", id=q.id, k=f"prod{prod}", d=6)
+        active = sum(1 for v in (q.fx_adren, q.fx_ster, q.fx_anest) if v > now)
+        if active >= 3 and q.fx_serum <= now:
+            q.fx_adren = q.fx_ster = q.fx_anest = 0
+            q.fx_adren_done = True
+            q.stun_until = now + 1.5
+            self.ev(e="fx", k="overdose", x=round(q.x), y=round(q.y))
+            self.announce(f"{q.name} fait une overdose !", "#ff9a4d")
+
+    def make_puddle(self, x, y, color, owner, pw):
+        """flaque de l'Alchimiste ; deux couleurs différentes qui se touchent réagissent"""
+        o = self.players.get(owner)
+        other = next((u for u in self.puddles if u["color"] != color and dist(u["x"], u["y"], x, y) < 120), None)
+        if not other:
+            self.puddles.append({"x": x, "y": y, "r": 100, "color": color, "owner": owner, "until": self.time + 8, "pw": pw})
+            return
+        self.puddles.remove(other)
+        cx, cy = (x + other["x"]) / 2, (y + other["y"]) / 2
+        pair = {color, other["color"]}
+        mult = 2.0 if (o and o.catalyst) else 1.0
+        if o:
+            o.catalyst = False
+        third = ({0, 1, 2} - pair).pop()
+        chain = next((u for u in self.puddles if u["color"] == third and dist(u["x"], u["y"], cx, cy) < 170), None)
+        if chain:
+            self.puddles.remove(chain)
+            self.aoe(cx, cy, 270 * (1.2 if mult > 1 else 1), 200 * pw * mult, owner, stun=1.0)
+            self.ev(e="boom", x=round(cx), y=round(cy), r=270, k="chain")
+            self.announce("Réaction en chaîne !", "#d9a8ff")
+        elif pair == {0, 1}:  # rouge + bleu : vapeur explosive
+            self.aoe(cx, cy, 170 * (1.2 if mult > 1 else 1), 90 * pw * mult, owner)
+            for l in self.larvae.values():
+                d = dist(l.x, l.y, cx, cy)
+                if not l.ally_until and 0 < d < 190 and l.kind != "mutant_brute":
+                    l.x += (l.x - cx) / d * 70
+                    l.y += (l.y - cy) / d * 70
+            self.ev(e="boom", x=round(cx), y=round(cy), r=170, k="vapor")
+        elif pair == {1, 2}:  # bleu + vert : gel collant
+            self.aoe(cx, cy, 160, 0, owner, stun=1.5 * mult)
+            self.rzones.append({"x": cx, "y": cy, "r": 160, "k": "gel", "until": self.time + 6, "owner": owner, "pw": pw * mult})
+            self.ev(e="boom", x=round(cx), y=round(cy), r=160, k="gel")
+        else:  # rouge + vert : nuage acide
+            self.rzones.append({"x": cx, "y": cy, "r": 175, "k": "acid", "until": self.time + 6, "owner": owner, "pw": pw * mult})
+            self.ev(e="boom", x=round(cx), y=round(cy), r=175, k="acidcloud")
+
+    def update_classes(self, dt, now):
+        """effets continus des nouvelles classes"""
+        tick = int(now * 4) != int((now - dt) * 4)  # 4 fois par seconde
+        for p in self.players.values():
+            if p.cls == "bioreactor" and p.ok():
+                if p.core_until <= now and now - p.last_hit > 2:
+                    p.pressure = max(0, p.pressure - 6 * dt)
+                if p.pressure >= 100 and p.core_until <= now:
+                    # surchauffe : immobilisé et brûlure autour (alliés compris)
+                    p.pressure = 0
+                    p.stun_until = now + 2
+                    self.aoe(p.x, p.y, 170, 60 * p.power(), p.id)
+                    for q in self.players.values():
+                        if q is not p and q.ok() and dist(q.x, q.y, p.x, p.y) < 170:
+                            self.hurt_player(q, 20)
+                    self.ev(e="boom", x=round(p.x), y=round(p.y), r=170, k="overheat")
+                    self.announce(f"{p.name} surchauffe !", "#ff9a4d")
+            if p.cls == "pyro" and now - p.last_fire_t > 0.4:
+                p.fuel = min(100, p.fuel + 22 * dt)
+            if not p.fx_adren_done and p.fx_adren <= now:
+                p.fx_adren_done = True
+                if p.fx_serum <= now:
+                    p.fx_fatigue = now + 2
+            if p.cls == "radio" and tick and p.emitters:
+                self.radio_tick(p, now)
+        # charges collantes qui suivent leur larve
+        for c in self.charges:
+            if c["lid"] in self.larvae:
+                l = self.larvae[c["lid"]]
+                c["x"], c["y"] = l.x, l.y
+        if not tick:
+            return
+        # feu : brûlure, propagation, extinction
+        newf = []
+        for f in self.fires:
+            if f["until"] < now:
+                continue
+            for l in list(self.larvae.values()):
+                if not l.ally_until and abs(l.x - f["x"]) < f["r"] and dist(l.x, l.y, f["x"], f["y"]) < f["r"] + l.r:
+                    self.hurt_larva(l, f["dps"] * 0.25, f["owner"])
+            for q in self.players.values():
+                if q.ok() and dist(q.x, q.y, f["x"], f["y"]) < f["r"] * 0.8:
+                    self.hurt_player(q, 1.0)  # le feu ne fait pas de différence (dégâts réduits)
+            for bl in list(self.barrels):
+                if dist(bl["x"], bl["y"], f["x"], f["y"]) < bl["r"] + f["r"]:
+                    self.detonate_barrel(bl)
+            if now > f["next"] and f["gen"] < 3:
+                f["next"] = now + 1
+                if random.random() < 0.3:
+                    ang = random.uniform(0, 6.28)
+                    newf.append((f["x"] + math.cos(ang) * 95, f["y"] + math.sin(ang) * 95, f["dps"] * 0.85, f["owner"], f["gen"] + 1))
+        self.fires = [f for f in self.fires if f["until"] >= now]
+        for args in newf:
+            self.add_fire(*args)
+        self.barrels = [b for b in self.barrels if b["until"] > now]
+        # flaques et zones de réaction de l'Alchimiste
+        for u in self.puddles:
+            for l in list(self.larvae.values()):
+                if l.ally_until or dist(l.x, l.y, u["x"], u["y"]) > u["r"] + l.r:
+                    continue
+                if u["color"] == 0:
+                    self.hurt_larva(l, 10 * u["pw"] * 0.25, u["owner"])
+                elif u["color"] == 1:
+                    self.slow(l, 0.7, 0.5, u["owner"])
+                else:
+                    l.vuln_until, l.vuln_mul = now + 0.6, max(l.vuln_mul if l.vuln_until > now else 1, 1.25)
+                    self.hurt_larva(l, 6 * u["pw"] * 0.25, u["owner"])
+        self.puddles = [u for u in self.puddles if u["until"] > now]
+        for z in self.rzones:
+            for l in list(self.larvae.values()):
+                if l.ally_until or dist(l.x, l.y, z["x"], z["y"]) > z["r"] + l.r:
+                    continue
+                if z["k"] == "gel":
+                    self.slow(l, 0.4, 0.5, z["owner"])
+                else:
+                    l.vuln_until, l.vuln_mul = now + 0.6, 1.25
+                    self.hurt_larva(l, 22 * z["pw"] * 0.25, z["owner"])
+        self.rzones = [z for z in self.rzones if z["until"] > now]
+        self.lures = [u for u in self.lures if u["until"] > now]
+
+    def radio_tick(self, p, now):
+        if not p.emitters or now < p.surge_down and now > p.surge_until:
+            return  # en panne après la surcharge
+        surge = p.surge_until > now
+        R = 220 * (1 + 0.15 * p.t("antenna")) * (1.4 if surge else 1)
+        mul = (1 + 0.15 * p.t("antenna")) * (2 if surge else 1)
+        tri = p.emitters if len(p.emitters) == 3 else None
+
+        def in_tri(x, y):
+            if not tri:
+                return False
+            (ax, ay), (bx, by), (cx, cy) = tri
+            d1 = (x - bx) * (ay - by) - (ax - bx) * (y - by)
+            d2 = (x - cx) * (by - cy) - (bx - cx) * (y - cy)
+            d3 = (x - ax) * (cy - ay) - (cx - ax) * (y - ay)
+            return not ((d1 < 0 or d2 < 0 or d3 < 0) and (d1 > 0 or d2 > 0 or d3 > 0))
+
+        def covered(x, y):
+            return any(dist(x, y, ex, ey) < R for (ex, ey) in p.emitters) or in_tri(x, y)
+
+        if p.mode == 0:
+            for q in self.players.values():
+                if q.ok() and covered(q.x, q.y):
+                    q.amp_until = now + 0.4
+                    q.amp_mul = 1 + 0.25 * mul * (2 if in_tri(q.x, q.y) else 1)
+        elif p.mode == 1:
+            for q in self.players.values():
+                if q.ok() and covered(q.x, q.y):
+                    q.shield_hp = min(80 * mul, q.shield_hp + 30 * 0.25 * mul * (2 if in_tri(q.x, q.y) else 1))
+                    q.shield_until = now + 1
+        else:
+            for l in self.larvae.values():
+                if not l.ally_until and covered(l.x, l.y):
+                    self.slow(l, 0.3 if in_tri(l.x, l.y) else 0.6, 0.5, p.id)
+            for t in self.towers:
+                if t["hp"] > 0 and covered(t["x"], t["y"]):
+                    t["jam"] = now + 0.5
+
+    def update_allied_larva(self, l, dt, now, grid):
+        """IA d'une larve convertie : attaque les larves ennemies proches, sinon suit son maître"""
+        if now > l.ally_until:
+            del self.larvae[l.id]
+            self.ev(e="die", x=round(l.x), y=round(l.y), k=l.kind, a=round(l.a, 1))
+            return
+        if l.frozen_until > now:
+            return
+        best, bd = None, 460
+        cx, cy = int(l.x // 80), int(l.y // 80)
+        for ix in range(cx - 6, cx + 7):
+            for iy in range(cy - 6, cy + 7):
+                for o in grid.get((ix, iy), ()):
+                    if o.ally_until or o.id not in self.larvae:
+                        continue
+                    d = dist(o.x, o.y, l.x, l.y)
+                    if d < bd:
+                        best, bd = o, d
+        gx = gy = None
+        if best:
+            l.a = math.atan2(best.y - l.y, best.x - l.x)
+            reach = (l.range or 0) + best.r + l.r + 6
+            if bd > reach:
+                gx, gy = best.x, best.y
+            elif l.atk_cd <= 0:
+                l.atk_cd = l.rate
+                if l.kind == "mutant_spitter":
+                    self.fire(l.x, l.y, l.a, 520, (bd + 60) / 520, l.dmg, "p", "acid", l.ally_owner, r=12, hi=False)
+                elif l.kind == "mutant_artillery":
+                    self.lob(l.x, l.y, best.x, best.y, 1.2, l.dmg * 1.4, 95, "p", "mortar", l.ally_owner)
+                else:
+                    self.ev(e="bite", i=l.id, x=round(best.x), y=round(best.y))
+                    self.hurt_larva(best, l.dmg, l.ally_owner)
+        else:
+            o = self.players.get(l.ally_owner)
+            if o and dist(o.x, o.y, l.x, l.y) > 180:
+                gx, gy = o.x, o.y
+        if gx is not None:
+            dx, dy = gx - l.x, gy - l.y
+            dl = math.hypot(dx, dy) or 1
+            l.x += dx / dl * l.spd * dt
+            l.y += dy / dl * l.spd * dt
+            l.a = math.atan2(dy, dx)
+            l.x, l.y = self.col.push(l.x, l.y, l.r)
+
+    def revive_player(self, q, frac):
+        q.state = "alive"
+        q.hp = q.max_hp() * frac
+        q.revive = 0
+        self.ev(e="fx", k="revived", x=round(q.x), y=round(q.y))
+        self.announce(f"{q.name} est de retour !", "#7dff8a", "revive")
+
+    # ------------------------------------------------------------------ simulation
+    def step(self, dt):
+        self.time += dt
+        if self.phase != "play":
+            return
+        now = self.time
+        self.add_threat(dt * 0.12)
+        self.update_players(dt, now)
+        self.spawn(dt, now)
+        self.update_larvae(dt, now)
+        self.update_projs(dt, now)
+        self.update_lobs(now)
+        self.update_towers(dt, now)
+        self.update_boss(dt, now)
+        self.update_turrets(dt, now)
+        self.update_misc(dt, now)
+        self.update_gates(dt, now)
+        self.update_guards(dt, now)
+        self.update_allies(dt, now)
+        self.update_classes(dt, now)
+
+    def return_to_lab(self, p):
+        p.state = "alive"
+        p.hp = p.max_hp() * 0.6
+        p.revive = 0
+        p.dash = None
+        p.x, p.y = LAB_SPAWN[0] + random.uniform(-60, 60), LAB_SPAWN[1] + random.uniform(-30, 30)
+        p.tp_seq += 1
+        if getattr(p, "ai", False):  # un mercenaire repart de l'intérieur du labo par la porte
+            p.ai_wp, p.ai_retreat = 0, False
+        self.ev(e="fx", k="respawn", x=round(p.x), y=round(p.y))
+
+    def update_players(self, dt, now):
+        for p in self.players.values():
+            if p.state == "down":
+                helpers = [q for q in self.players.values() if q.ok() and dist(q.x, q.y, p.x, p.y) < 95]
+                if helpers:
+                    p.revive += dt * len(helpers) ** 0.5
+                    if p.revive >= 2.5:
+                        self.revive_player(p, 0.35)
+                else:
+                    p.revive = max(0, p.revive - dt)
+                if p.state == "down" and now > p.down_until:
+                    self.return_to_lab(p)
+                    self.announce(f"{p.name} a été rapatrié au Bionolab", "#ff8080")
+                continue
+            if p.state == "dead":
+                if now >= p.respawn_at:
+                    p.state = "alive"
+                    p.hp = p.max_hp()
+                    p.x, p.y = LAB_SPAWN[0] + random.uniform(-60, 60), LAB_SPAWN[1] + random.uniform(-30, 30)
+                    p.tp_seq += 1
+                    self.ev(e="fx", k="respawn", x=round(p.x), y=round(p.y))
+                continue
+            # déplacement
+            if p.rooted() and not p.dash:
+                p.keys = 0
+            if p.dash and now < p.dash[2]:
+                p.x += p.dash[0] * dt
+                p.y += p.dash[1] * dt
+                if p.dash[3]:
+                    for l in list(self.larvae.values()):
+                        if l.id not in p.hit_set and dist(l.x, l.y, p.x, p.y) < l.r + 40:
+                            p.hit_set.add(l.id)
+                            l.frozen_until = max(l.frozen_until, now + 0.8)
+                            self.hurt_larva(l, p.dash[3], p.id)
+            elif p.cpos_t > now - 0.5:
+                if p.dash:
+                    p.dash = None
+                    p.tp_seq += 1
+            else:
+                if p.dash:
+                    p.dash = None
+                    p.tp_seq += 1
+                mvx = (1 if p.keys & 8 else 0) - (1 if p.keys & 2 else 0)
+                mvy = (1 if p.keys & 4 else 0) - (1 if p.keys & 1 else 0)
+                if mvx or mvy:
+                    ln = math.hypot(mvx, mvy)
+                    sp = p.speed()
+                    p.x += mvx / ln * sp * dt
+                    p.y += mvy / ln * sp * dt
+            p.x = max(20, min(W - 20, p.x))
+            p.y = max(20, min(H - 20, p.y))
+            p.x, p.y = self.col.push(p.x, p.y, PLAYER_R)
+            p.high = self.col.high(p.x, p.y)
+            # labo = obstacle
+            p.inside = lab_inside(p.x, p.y)
+            p.aim = math.atan2(p.my - p.y, p.mx - p.x)
+            # tirs maintenus
+            if p.lmb and not p.frozen():
+                self.use(p, 0, p.mx, p.my)
+            if p.rmb:
+                self.use(p, 1, p.mx, p.my)
+            # chef Olivier
+            near_chef = p.inside and dist(p.x, p.y, *HEAL_POS) < HEAL_R
+            if near_chef:
+                if not p.at_chef and p.hp < p.max_hp():
+                    self.ev(e="fx", k="eat", x=round(p.x), y=round(p.y), id=p.id)
+                self.heal_player(p, p.max_hp() * 0.12 * dt) if p.hp < p.max_hp() else None
+            p.at_chef = near_chef
+            if p.shield_until < now:
+                p.shield_hp = 0
+
+    def spawn(self, dt, now):
+        L = self.threat_lvl
+        self.spawn_cd -= dt
+        if self.spawn_cd > 0 or len(self.larvae) > 190 + 20 * len(self.players):
+            return
+        self.spawn_cd = 0.95 / (1 + 0.16 * (L - 1)) * random.uniform(0.7, 1.3) / (0.7 + 0.3 * max(1, len(self.players)))
+        group = 2 * (3 + L // 3) + (1 if random.random() < 0.4 else 0)
+        w = larva_weights(L)
+        kinds, weights = list(w), list(w.values())
+        route_k = random.randrange(3)
+        on_path = random.random() < 0.5
+        wp0 = random.randint(0, self.path_spawn_max())
+        for _ in range(group):
+            k = random.choices(kinds, weights)[0]
+            if on_path:
+                self.spawn_on_path(k, wp0 + random.randint(-3, 3), route_k)
+            else:
+                self.spawn_larva(k, route_k)
+
+    def path_spawn_max(self):
+        """index de route le plus proche du mur extérieur où une larve peut surgir :
+        loin au début (≈ 1 min de marche), plus près ensuite"""
+        gap = SPAWN_GAP_START if self.time - self.t0 < SPAWN_GRACE else 15
+        return max(1, self.outer_idx - gap)
+
+    def spawn_on_path(self, kind, wp, route_k=None):
+        """fait surgir une larve directement sur le chemin (index de waypoint wp, côté mer du mur extérieur)"""
+        if route_k is None:
+            route_k = random.randrange(3)
+        r = self.routes[route_k]
+        wp = max(0, min(wp, self.path_spawn_max()))
+        x, y = r[wp][0] + random.uniform(-60, 60), r[wp][1] + random.uniform(-60, 60)
+        l = self.spawn_larva(kind, route_k, x, y)
+        l.wp = wp
+        self.ev(e="emerge", x=round(x), y=round(y))
+        return l
+
+    def spawn_larva(self, kind, route_k=None, x=None, y=None):
+        if route_k is None:
+            route_k = random.randrange(3)
+        r = self.routes[route_k]
+        if x is None:
+            x, y = r[0][0] + random.uniform(0, 300), r[0][1] + random.uniform(-200, 200)
+        l = Larva(kind, self.threat_lvl, x, y, r)
+        l.rk = route_k
+        self.larvae[l.id] = l
+        return l
+
+    def find_target(self, l, now):
+        melee = not l.range
+        if l.taunt and l.taunt_until > now:
+            p = self.players.get(l.taunt)
+            if p and p.ok() and not (melee and p.high):
+                return ("p", p)
+        aggro = max(300, l.range + 120)
+        best, bd = None, aggro
+        for p in self.players.values():
+            if p.ok() and not (melee and p.high):
+                d = dist(p.x, p.y, l.x, l.y)
+                if d < bd:
+                    best, bd = ("p", p), d
+        for t in self.turrets.values():
+            if melee and t.get("hi"):
+                continue
+            d = dist(t["x"], t["y"], l.x, l.y)
+            if d < bd:
+                best, bd = ("t", t), d
+        if self.n_allied:
+            for o in self.larvae.values():
+                if o.ally_until and abs(o.x - l.x) < bd and abs(o.y - l.y) < bd:
+                    d = dist(o.x, o.y, l.x, l.y)
+                    if d < bd:
+                        best, bd = ("a", o), d
+        return best
+
+    def update_larvae(self, dt, now):
+        self.n_allied = sum(1 for o in self.larvae.values() if o.ally_until)
+        doors = [(*g["p1"], *g["p2"], 16) for g in self.gates if g["hp"] > 0]
+        grid = {}
+        for l in self.larvae.values():
+            grid.setdefault((int(l.x // 80), int(l.y // 80)), []).append(l)
+        for l in list(self.larvae.values()):
+            if l.id not in self.larvae:
+                continue
+            l.atk_cd -= dt
+            if l.ally_until:
+                self.update_allied_larva(l, dt, now, grid)
+                continue
+            if l.frozen_until > now:
+                continue
+            sp = l.spd * (l.slow_f if l.slow_until > now else 1)
+            for (gx_, gy_, gr_) in self.goo:
+                if abs(l.x - gx_) < gr_ and abs(l.y - gy_) < gr_ and dist(l.x, l.y, gx_, gy_) < gr_:
+                    sp *= 0.4
+                    break
+            if l.slow_until <= now:
+                l.slow_f = 1
+            tgt = self.find_target(l, now)
+            gx, gy = None, None
+            attack = None  # (kind, obj, x, y, r)
+            lure = next((u for u in self.lures if dist(u["x"], u["y"], l.x, l.y) < 750), None)
+            if lure and not (tgt and dist(l.x, l.y, *((tgt[1].x, tgt[1].y) if tgt[0] in ("p", "a") else (tgt[1]["x"], tgt[1]["y"]))) < 60):
+                tgt = None
+                if dist(l.x, l.y, lure["x"], lure["y"]) > 40:
+                    gx, gy = lure["x"] + random.uniform(-40, 40), lure["y"] + random.uniform(-40, 40)
+            if gx is not None:
+                pass
+            elif tgt:
+                kind, o = tgt
+                ox, oy = (o.x, o.y) if kind in ("p", "a") else (o["x"], o["y"])
+                attack = (kind, o, ox, oy, 22)
+            else:
+                # suivre la route
+                r = l.route
+                gi = self.gate_idx[l.rk]
+                g = self.gates[l.rk]
+                og = self.gates[3]
+                if og["hp"] > 0 and self.outer_idx - 2 <= l.wp <= self.outer_idx + 2 and dist(l.x, l.y, og["x"], og["y"]) < 160 + l.range:
+                    attack = ("gate", 3, og["x"], og["y"], 70)
+                elif l.wp >= gi - 1 and g["hp"] > 0 and dist(l.x, l.y, g["x"], g["y"]) < 160 + l.range:
+                    attack = ("gate", l.rk, g["x"], g["y"], 70)
+                elif lab_rect_dist(l.x, l.y) < 30 + l.r + l.range:
+                    attack = ("lab", 0, l.x + (LAB[0] - l.x) * 0.05, l.y + (LAB[1] - l.y) * 0.05, 1000)
+                else:
+                    while l.wp < len(r) - 1 and dist(l.x, l.y, *r[l.wp]) < 45:
+                        l.wp += 1
+                    gx, gy = r[l.wp]
+            if attack:
+                kind, o, ox, oy, orad = attack
+                d = dist(l.x, l.y, ox, oy)
+                reach = (l.range if l.range else 0) + orad + l.r + 6
+                l.a = math.atan2(oy - l.y, ox - l.x)
+                if d > reach:
+                    gx, gy = ox, oy
+                elif l.atk_cd <= 0:
+                    l.atk_cd = l.rate
+                    if l.kind == "mutant_spitter":
+                        self.fire(l.x, l.y, l.a, 520, (d + 60) / 520, l.dmg, "e", "acid", r=12)
+                    elif l.kind == "mutant_artillery":
+                        self.lob(l.x, l.y, ox + random.uniform(-40, 40), oy + random.uniform(-40, 40), 1.4, l.dmg * 1.4, 95, "e", "mortar")
+                    else:
+                        self.ev(e="bite", i=l.id, x=round(ox), y=round(oy))
+                        if kind == "p":
+                            self.hurt_player(o, l.dmg)
+                        elif kind == "t":
+                            self.hurt_struct("turret", o["id"], l.dmg)
+                        elif kind == "a":
+                            self.hurt_larva(o, l.dmg)
+                        elif kind == "gate":
+                            self.hurt_struct("gate", o, l.dmg)
+                        elif kind == "lab":
+                            self.hurt_struct("lab", 0, l.dmg)
+            if gx is not None:
+                dx, dy = gx - l.x, gy - l.y
+                dl = math.hypot(dx, dy) or 1
+                nx, ny = l.x + dx / dl * sp * dt, l.y + dy / dl * sp * dt
+                # murs de glace
+                blocked = None
+                for w in self.walls.values():
+                    if seg_dist(nx, ny, w["x1"], w["y1"], w["x2"], w["y2"]) < l.r + 14:
+                        blocked = w
+                        break
+                if blocked:
+                    if l.atk_cd <= 0:
+                        l.atk_cd = l.rate
+                        self.hurt_struct("wall", blocked["id"], l.dmg)
+                else:
+                    l.x, l.y = nx, ny
+                    l.a = math.atan2(dy, dx)
+            # séparation
+            cx, cy = int(l.x // 80), int(l.y // 80)
+            for ix in (cx - 1, cx, cx + 1):
+                for iy in (cy - 1, cy, cy + 1):
+                    for o in grid.get((ix, iy), ()):
+                        if o is l:
+                            continue
+                        dx, dy = l.x - o.x, l.y - o.y
+                        d = math.hypot(dx, dy)
+                        m = l.r + o.r
+                        if 0 < d < m:
+                            push = (m - d) * 0.5
+                            l.x += dx / d * push * 0.5
+                            l.y += dy / d * push * 0.5
+            l.x = max(0, min(W, l.x))
+            l.y = max(0, min(H, l.y))
+            l.x, l.y = self.col.push(l.x, l.y, l.r, doors)
+
+    def update_projs(self, dt, now):
+        grid = {}
+        for l in self.larvae.values():
+            grid.setdefault((int(l.x // 100), int(l.y // 100)), []).append(l)
+        for pr in list(self.projs.values()):
+            ox_, oy_ = pr.x, pr.y
+            pr.x += pr.vx * dt
+            pr.y += pr.vy * dt
+            pr.life -= dt
+            dead = pr.life <= 0
+            if not dead:
+                for (rx0, ry0, rx1, ry1), segs in BUILDINGS:
+                    if rx0 - 30 < pr.x < rx1 + 30 and ry0 - 30 < pr.y < ry1 + 30:
+                        if any(seg_cross(ox_, oy_, pr.x, pr.y, *sg) for sg in segs):
+                            dead = True
+                        break
+            if pr.team == "p" and not dead:
+                # fléchettes du Pharmacologue : touchent les alliés
+                if pr.buff is not None:
+                    for q in self.players.values():
+                        if q.id != pr.owner and q.ok() and dist(q.x, q.y, pr.x, pr.y) < 30 + pr.r:
+                            self.apply_product(q, pr.buff, pr.owner)
+                            dead = True
+                            break
+                # barils de fluide : un tir les fait détoner
+                if not dead and self.barrels:
+                    for bl in list(self.barrels):
+                        if dist(bl["x"], bl["y"], pr.x, pr.y) < bl["r"] * 0.6:
+                            self.detonate_barrel(bl)
+                            dead = True
+                            break
+                # soins alliés
+                if not dead and pr.heal:
+                    for q in self.players.values():
+                        if q.id != pr.owner and q.ok() and q.hp < q.max_hp() and dist(q.x, q.y, pr.x, pr.y) < 30 + pr.r:
+                            self.heal_player(q, pr.heal, pr.owner)
+                            dead = True
+                            break
+                if not dead:
+                    cx, cy = int(pr.x // 100), int(pr.y // 100)
+                    for ix in (cx - 1, cx, cx + 1):
+                        for iy in (cy - 1, cy, cy + 1):
+                            for l in grid.get((ix, iy), ()):
+                                if dead or l.id in pr.hit or l.id not in self.larvae or l.ally_until:
+                                    continue
+                                if dist(l.x, l.y, pr.x, pr.y) < l.r + pr.r:
+                                    pr.hit.add(l.id)
+                                    if pr.slow:
+                                        self.slow(l, pr.slow, 1.5, pr.owner)
+                                    if pr.mark:
+                                        l.vuln_until, l.vuln_mul = self.time + 8, 1.4
+                                        self.ev(e="fx", k="mark", x=round(l.x), y=round(l.y))
+                                    if pr.conv:
+                                        o = self.players.get(pr.owner)
+                                        rp = o.t("reprog") if o else 0
+                                        if l.hp - pr.dmg > 0 and (l.hp - pr.dmg) / l.max_hp < 0.30 + 0.08 * rp and l.kind != "boss":
+                                            l.hp -= pr.dmg
+                                            l.ally_until, l.ally_owner = self.time + 20 + 5 * rp, pr.owner
+                                            l.taunt = None
+                                            self.ev(e="fx", k="convert", x=round(l.x), y=round(l.y))
+                                            dead = True
+                                            continue
+                                    self.hurt_larva(l, pr.dmg, pr.owner)
+                                    if len(pr.hit) > pr.pierce:
+                                        dead = True
+                if not dead:
+                    for t in self.towers:
+                        if t["hp"] > 0 and dist(t["x"], t["y"], pr.x, pr.y) < 70 + pr.r and id(t) not in pr.hit:
+                            pr.hit.add(id(t))
+                            self.hurt_tower(t, pr.dmg, pr.owner)
+                            dead = pr.pierce < 50
+                            break
+                if not dead:
+                    b = self.boss
+                    if dist(b["x"], b["y"], pr.x, pr.y) < 230 and "boss" not in pr.hit:
+                        pr.hit.add("boss")
+                        self.hurt_boss(pr.dmg, pr.owner)
+                        dead = pr.pierce < 50
+            elif pr.team == "e" and not dead:
+                for q in self.players.values():
+                    if q.ok() and dist(q.x, q.y, pr.x, pr.y) < PLAYER_R + 2 + pr.r:
+                        self.hurt_player(q, pr.dmg)
+                        dead = True
+                        break
+                if not dead:
+                    for tid, t in list(self.turrets.items()):
+                        if dist(t["x"], t["y"], pr.x, pr.y) < 26 + pr.r:
+                            self.hurt_struct("turret", tid, pr.dmg)
+                            dead = True
+                            break
+                if not dead:
+                    for w in list(self.walls.values()):
+                        if seg_dist(pr.x, pr.y, w["x1"], w["y1"], w["x2"], w["y2"]) < pr.r + 12:
+                            self.hurt_struct("wall", w["id"], pr.dmg)
+                            dead = True
+                            break
+            if dead:
+                del self.projs[pr.id]
+                self.ev(e="px", id=pr.id, x=round(pr.x), y=round(pr.y))
+
+    def update_lobs(self, now):
+        rest = []
+        for b in self.lobs:
+            if now >= b["t"]:
+                k = b["kind"]
+                if k.startswith("pcloud"):  # nuage du Pharmacologue : applique le produit aux alliés
+                    for q in self.players.values():
+                        if q.ok() and dist(q.x, q.y, b["x"], b["y"]) < b["r"]:
+                            self.apply_product(q, int(k[-1]), b["owner"])
+                    self.ev(e="boom", x=round(b["x"]), y=round(b["y"]), r=b["r"], k=k)
+                    continue
+                self.aoe(b["x"], b["y"], b["r"], b["dmg"], b["owner"], stun=b["stun"], team=b["team"])
+                self.ev(e="boom", x=round(b["x"]), y=round(b["y"]), r=b["r"], k=k)
+                if k.startswith("flask"):
+                    o = self.players.get(b["owner"])
+                    pw_ = (o.power() * (1 + 0.15 * o.t("potency"))) if o else 1
+                    if k == "flaskall":
+                        for c in (0, 1, 2):
+                            self.make_puddle(b["x"] + 30 * math.cos(c * 2.1), b["y"] + 30 * math.sin(c * 2.1), c, b["owner"], pw_)
+                    else:
+                        self.make_puddle(b["x"], b["y"], int(k[-1]), b["owner"], pw_)
+                elif k == "firework":
+                    o = self.players.get(b["owner"])
+                    self.add_fire(b["x"], b["y"], 14 * (o.power() if o else 1), b["owner"])
+                if b["team"] == "p":
+                    for bl in list(self.barrels):
+                        if dist(bl["x"], bl["y"], b["x"], b["y"]) < bl["r"] + b["r"]:
+                            self.detonate_barrel(bl)
+            else:
+                rest.append(b)
+        self.lobs = rest
+
+    def update_towers(self, dt, now):
+        L = self.threat_lvl
+        for t in self.towers:
+            if t["hp"] <= 0:
+                continue
+            t["cd"] -= dt
+            if t["cd"] > 0:
+                continue
+            best, bd = None, 600
+            for p in self.players.values():
+                if p.ok():
+                    d = dist(p.x, p.y, t["x"], t["y"])
+                    if d < bd:
+                        best, bd = p, d
+            for tu in self.turrets.values():
+                d = dist(tu["x"], tu["y"], t["x"], t["y"])
+                if d < bd:
+                    best, bd = tu, d
+            if best:
+                bx, by = (best.x, best.y) if isinstance(best, Player) else (best["x"], best["y"])
+                a = math.atan2(by - t["y"] + 60, bx - t["x"])
+                t["cd"] = 1.15
+                self.ev(e="tw", i=t["i"])
+                dmg = 16 * (1 + 0.1 * (L - 1)) * (1 + 0.2 * t["i"])
+                if t.get("jam", 0) > now:
+                    a += random.uniform(-0.5, 0.5)
+                for da in ((-0.12, 0, 0.12) if t["i"] >= 5 else (0,)):
+                    self.fire(t["x"], t["y"] - 60, a + da, 600, 1.15, dmg, "e", "tower", r=14)
+                if t["i"] >= 3 and random.random() < 0.35:
+                    self.lob(t["x"], t["y"] - 60, bx, by, 1.3, dmg * 1.5, 90, "e", "mortar")
+            else:
+                t["cd"] = 0.3
+
+    def update_boss(self, dt, now):
+        b = self.boss
+        near = [p for p in self.players.values() if p.ok() and dist(p.x, p.y, b["x"], b["y"]) < 1200]
+        if not near:
+            return
+        if not b["awake"]:
+            b["awake"] = True
+            self.announce("La Reine Larve s'éveille…", "#c78bff", "boss_roar")
+        b["cd"] -= dt
+        if b["cd"] > 0:
+            return
+        shield = any(t["hp"] > 0 for t in self.towers)
+        enraged = b["hp"] < b["max"] * 0.4
+        b["cd"] = (2.2 if enraged else 3.0)
+        pat = b["pattern"] % 3
+        b["pattern"] += 1
+        self.ev(e="ba", k=pat)
+        L = self.threat_lvl
+        if pat == 0:
+            tgt = random.choice(near)
+            a0 = math.atan2(tgt.y - b["y"], tgt.x - b["x"])
+            n = 9 if enraged else 7
+            for i in range(n):
+                self.fire(b["x"] - 120, b["y"], a0 + (i - n // 2) * 0.13, 560, 2.2, 22 * (1 + 0.08 * L), "e", "acid", r=16)
+            self.ev(e="snd", s="spit", x=b["x"], y=b["y"])
+        elif pat == 1:
+            for p in near:
+                for _ in range(2 if enraged else 1):
+                    self.lob(b["x"], b["y"], p.x + random.uniform(-90, 90), p.y + random.uniform(-90, 90), 1.5, 40 * (1 + 0.08 * L), 120, "e", "mortar")
+        else:
+            for _ in range(4 if not enraged else 7):
+                k = random.choice(list(larva_weights(L)))
+                self.spawn_larva(k, None, b["x"] - 250 + random.uniform(-80, 80), b["y"] + random.uniform(-250, 250))
+            self.ev(e="snd", s="boss_roar", x=b["x"], y=b["y"])
+
+    def buy(self, p, item_id):
+        it = next((x for x in SHOP_ITEMS if x["id"] == item_id), None)
+        if not it or self.phase != "play":
+            return
+        if not (shop_inside(p.x, p.y) and dist(p.x, p.y, *VENDOR) < VENDOR_R + 60):
+            return
+        lvl = self.up[item_id]
+        if lvl >= len(it["cost"]) or self.credits < it["cost"][lvl]:
+            return
+        self.credits -= it["cost"][lvl]
+        self.up[item_id] = lvl + 1
+        if item_id == "gates":
+            for g in self.gates:
+                g["max"] = round(g["max"] * 1.4)
+                g["hp"] = g["max"]
+        elif item_id == "recruits":
+            for (x, y) in list(self.map["guards"]):
+                self.guards.append({"x": x + 30, "y": y + 16, "cd": random.uniform(0, 1), "a": 0.0})
+        elif item_id == "goo":
+            for (x, y) in self.goo_spots[lvl * 2: lvl * 2 + 2]:
+                self.goo.append((x, y, 125))
+        elif item_id == "mercs":
+            self.spawn_merc(lvl)
+        self.announce(f"{p.name} achète : {it['name']}" + (f" (niv. {lvl + 1})" if len(it["cost"]) > 1 and item_id != "mercs" else ""), "#7dff8a", "build")
+
+    def spawn_merc(self, k):
+        humans = [q for q in self.players.values() if not getattr(q, "ai", False)]
+        q = Player(MERC_NAMES[k % 4], MERC_CLASSES[k % 4])
+        q.ai = True
+        q.ai_route = k % 3
+        q.ai_wp = 0
+        q.ai_retreat = False
+        q.ai_think = 0
+        avg = sum(h.lvl for h in humans) / max(1, len(humans))
+        # les mercenaires commencent niveau 1 et gagnent de l'expérience comme les joueurs
+        self.players[q.id] = q
+        broadcast(self.roster())
+
+    def update_allies(self, dt, now):
+        order = ["a1", "a2", "a3", "pow", "vit", "a1p", "a2p", "a3p", "spd", "cdr", "crit", "armor", "healp", "slowp", "turrets",
+                 "ventil", "combust", "potency", "reprog", "dosage", "antenna"]
+        for p in self.players.values():
+            if not getattr(p, "ai", False):
+                continue
+            if p.points > 0:
+                tree = {x["id"]: x for x in talent_tree(p.cls)}
+                for tid in order:
+                    td = tree.get(tid)
+                    if td and p.t(tid) < td["max"] and p.lvl >= td.get("lvl", 1) and (not td.get("req") or p.t(td["req"]) > 0):
+                        p.talents[tid] = p.t(tid) + 1
+                        p.points -= 1
+                        break
+            if not p.ok():
+                p.keys, p.lmb = 0, False
+                continue
+            p.ai_think -= dt
+            if p.ai_think > 0:
+                continue
+            p.ai_think = 0.15
+            path, cap = self.ally_paths[p.ai_route], self.ally_caps[p.ai_route]
+            frac = p.hp / p.max_hp()
+            if frac < 0.35:
+                p.ai_retreat = True
+            elif frac > 0.95:
+                p.ai_retreat = False
+            tgt, bd = None, 520
+            for l in self.larvae.values():
+                if l.ally_until:
+                    continue
+                if abs(l.x - p.x) < bd and abs(l.y - p.y) < bd:
+                    d = dist(l.x, l.y, p.x, p.y)
+                    if d < bd:
+                        tgt, bd = l, d
+            goal = None
+            if p.ai_retreat:
+                if dist(p.x, p.y, *path[p.ai_wp]) < 60 and p.ai_wp > 0:
+                    p.ai_wp -= 1
+                goal = path[p.ai_wp]
+            elif tgt and bd < (150 if p.cls != "tank" else 60):
+                if p.ai_wp > 0 and dist(p.x, p.y, *path[p.ai_wp - 1]) < 80:
+                    p.ai_wp -= 1
+                goal = path[max(0, p.ai_wp - 1)]  # recule un peu
+            elif not tgt or p.cls == "tank":
+                if dist(p.x, p.y, *path[p.ai_wp]) < 60 and p.ai_wp < cap:
+                    p.ai_wp += 1
+                goal = path[p.ai_wp] if not (tgt and p.cls == "tank") else (tgt.x, tgt.y)
+            keys = 0
+            if goal:
+                dx, dy = goal[0] - p.x, goal[1] - p.y
+                if abs(dx) > 18: keys |= 8 if dx > 0 else 2
+                if abs(dy) > 18: keys |= 4 if dy > 0 else 1
+            p.keys = keys
+            if tgt and not p.ai_retreat:
+                p.mx, p.my, p.lmb = tgt.x, tgt.y, True
+                if random.random() < 0.04:
+                    self.use(p, random.choice([1, 2, 3, 4]), tgt.x, tgt.y)
+            else:
+                p.lmb = False
+                if goal:
+                    p.mx, p.my = goal
+
+    def update_guards(self, dt, now):
+        L = self.threat_lvl
+        for i, g in enumerate(self.guards):
+            g["cd"] -= dt
+            if g["cd"] > 0:
+                continue
+            best, bd = None, GUARD_RANGE
+            for l in self.larvae.values():
+                if l.ally_until:
+                    continue
+                if abs(l.x - g["x"]) < bd and abs(l.y - g["y"]) < bd:
+                    d = dist(l.x, l.y, g["x"], g["y"])
+                    if d < bd:
+                        best, bd = l, d
+            if not best:
+                g["cd"] = 0.3
+                continue
+            a = math.atan2(best.y - (g["y"] - 40), best.x - g["x"])
+            g["a"] = a
+            vet = self.up["vets"]
+            g["cd"] = 0.8 / (1 + 0.2 * vet)
+            self.fire(g["x"] + math.cos(a) * 20, g["y"] - 40 + math.sin(a) * 20, a, 950, GUARD_RANGE / 950 * 1.05,
+                      11 * (1 + 0.1 * (L - 1)) * (1 + 0.35 * vet), "p", "bullet", None, hi=False)
+            self.ev(e="gf", i=i)
+
+    def update_turrets(self, dt, now):
+        for t in list(self.turrets.values()):
+            t["cd"] -= dt
+            if t["cd"] > 0:
+                continue
+            best, bd = None, 470
+            for l in self.larvae.values():
+                if l.ally_until:
+                    continue
+                d = dist(l.x, l.y, t["x"], t["y"])
+                if d < bd:
+                    best, bd = (l.x, l.y), d
+            if not best:
+                for tw in self.towers:
+                    if tw["hp"] > 0:
+                        d = dist(tw["x"], tw["y"], t["x"], t["y"])
+                        if d < bd:
+                            best, bd = (tw["x"], tw["y"]), d
+            if best:
+                a = math.atan2(best[1] - t["y"], best[0] - t["x"])
+                t["a"] = a
+                t["cd"] = 0.38 / (3 if t.get("over", 0) > now else 1)
+                self.fire(t["x"] + math.cos(a) * 20, t["y"] - 14 + math.sin(a) * 20, a, 900, 0.6, 9 * t["pw"], "p", "nail", t["owner"], hi=t.get("hi"))
+                self.ev(e="tf", i=t["id"])
+            else:
+                t["cd"] = 0.25
+
+    def update_gates(self, dt, now):
+        for i, g in enumerate(self.gates):
+            want = g["hp"] > 0 and any(q.state != "dead" and dist(q.x, q.y, g["x"], g["y"]) < 190 for q in self.players.values())
+            if want and not g["want"]:
+                self.ev(e="snd", s="gate_open", x=g["x"], y=g["y"])
+            g["want"] = want
+            g["open"] = max(0.0, min(1.0, g["open"] + (dt * 2.5 if want else -dt * 2)))
+
+    def update_misc(self, dt, now):
+        for z in list(self.zones.values()):
+            if z["until"] < now:
+                del self.zones[z["id"]]
+                continue
+            if z["k"] == "heal":
+                for q in self.players.values():
+                    if q.ok() and dist(q.x, q.y, z["x"], z["y"]) < z["r"]:
+                        h = min(z["pw"] * dt, q.max_hp() - q.hp)
+                        if h > 0:
+                            q.hp += h
+                            if z["owner"] in self.players:
+                                self.players[z["owner"]].heal_done += h
+            elif z["k"] == "blizzard":
+                for l in list(self.larvae.values()):
+                    if dist(l.x, l.y, z["x"], z["y"]) < z["r"]:
+                        self.slow(l, 0.45, 0.5, z["owner"])
+                        l.hp -= z["pw"] * dt
+                        if l.hp <= 0:
+                            self.hurt_larva(l, 0.01, z["owner"])
+        for w in list(self.walls.values()):
+            if w["until"] < now:
+                del self.walls[w["id"]]
+                self.ev(e="shatter", x=(w["x1"] + w["x2"]) / 2, y=(w["y1"] + w["y2"]) / 2)
+        for m in list(self.mines.values()):
+            if m["arm"] > now:
+                continue
+            for l in self.larvae.values():
+                if dist(l.x, l.y, m["x"], m["y"]) < 55 + l.r:
+                    del self.mines[m["id"]]
+                    self.aoe(m["x"], m["y"], 150, m["dmg"], m["owner"])
+                    self.ev(e="boom", x=round(m["x"]), y=round(m["y"]), r=150, k="grenade")
+                    break
+
+    # ------------------------------------------------------------------ réseau
+    def roster(self):
+        return {"t": "roster", "players": [
+            {"id": p.id, "name": p.name, "cls": p.cls} for p in self.players.values()], "phase": self.phase}
+
+    def snapshot(self):
+        now = self.time
+        ps = []
+        for p in self.players.values():
+            f = 0
+            if p.shield_until > now and p.shield_hp > 0: f |= 1
+            if p.dr_until > now: f |= 2
+            if p.burst_until > now: f |= 4
+            if p.dash: f |= 8
+            if p.high: f |= 16
+            if p.inside: f |= 32
+            if p.fx_adren > now or p.fx_serum > now: f |= 64
+            if p.fx_ster > now or p.fx_serum > now: f |= 128
+            if p.fx_anest > now and p.fx_serum <= now: f |= 256
+            if p.stun_until > now: f |= 512
+            if p.anchor_until > now: f |= 1024
+            if p.amp_until > now: f |= 2048
+            if p.core_until > now or p.magnum_until > now or p.surge_until > now: f |= 4096
+            if p.fx_fatigue > now: f |= 8192
+            ps.append([p.id, round(p.x), round(p.y), round(p.hp), p.max_hp(), round(p.aim, 2),
+                       {"alive": 0, "down": 1, "dead": 2}[p.state], p.lvl, f,
+                       round(p.revive / 2.5, 2) if p.state == "down" else round(max(0, p.respawn_at - now) if p.state == "dead" else max(0, p.down_until - now)),
+                       round(p.speed()), round(now - p.down_t0) if p.state == "down" else 0, p.special()])
+        ls = []
+        for l in self.larvae.values():
+            f = 0
+            if l.frozen_until > now: f |= 1
+            if l.slow_until > now: f |= 2
+            if l.taunt_until > now: f |= 4
+            if l.ally_until: f |= 8
+            if l.vuln_until > now: f |= 16
+            ls.append([l.id, KIND_IDX[l.kind], round(l.x), round(l.y), round(l.a, 1), round(100 * l.hp / l.max_hp), f])
+        return {
+            "t": "s", "time": round(now - self.t0, 1), "phase": self.phase,
+            "th": [self.threat_lvl, round(self.threat_pts), threat_for(self.threat_lvl)],
+            "lab": round(self.lab_hp), "labMax": self.lab_max,
+            "gates": [round(g["hp"]) for g in self.gates],
+            "gopen": [round(g["open"], 2) for g in self.gates],
+            "gmax": [g["max"] for g in self.gates],
+            "gd": [[round(g["x"]), round(g["y"]), round(g["a"], 1)] for g in self.guards],
+            "fi": [[round(f["x"]), round(f["y"]), f["r"]] for f in self.fires],
+            "bar": [[round(b["x"]), round(b["y"]), b["r"]] for b in self.barrels],
+            "chg": [[round(c["x"]), round(c["y"]), c["owner"]] for c in self.charges],
+            "pu": [[round(u["x"]), round(u["y"]), u["r"], u["color"]] for u in self.puddles],
+            "rz": [[round(z["x"]), round(z["y"]), z["r"], z["k"]] for z in self.rzones],
+            "lu": [[round(u["x"]), round(u["y"]), u["r"]] for u in self.lures],
+            "em": [[round(x_), round(y_), q.mode, q.id, 0 if (q.surge_down > now > q.surge_until) else (2 if q.surge_until > now else 1)]
+                   for q in self.players.values() for (x_, y_) in q.emitters],
+            "cr": self.credits, "up": self.up,
+            "goo": [[round(x), round(y), r] for (x, y, r) in self.goo],
+            "towers": [round(t["hp"]) for t in self.towers],
+            "towersMax": [round(t["max"]) for t in self.towers],
+            "boss": [round(self.boss["hp"]), round(self.boss["max"]), 1 if any(t["hp"] > 0 for t in self.towers) else 0],
+            "p": ps, "l": ls,
+            "tu": [[t["id"], round(t["x"]), round(t["y"]), round(t["a"], 1), round(100 * t["hp"] / t["max"]), t["owner"]] for t in self.turrets.values()],
+            "mi": [[m["id"], round(m["x"]), round(m["y"])] for m in self.mines.values()],
+            "z": [[z["id"], z["k"], round(z["x"]), round(z["y"]), z["r"]] for z in self.zones.values()],
+            "w": [[w["id"], round(w["x1"]), round(w["y1"]), round(w["x2"]), round(w["y2"]), round(100 * w["hp"] / w["max"])] for w in self.walls.values()],
+            "ev": self.events,
+        }
+
+    def private(self, p):
+        now = self.time
+        return {"t": "me", "tp": p.tp_seq, "x": round(p.x, 1), "y": round(p.y, 1), "xp": round(p.xp), "xpn": xp_for(p.lvl), "pts": p.points, "tal": p.talents,
+                "cd": [round(max(0, c - now), 2) for c in p.cd],
+                "cdm": [round(COOLDOWNS[p.cls][i] * (p.cdm() if i else 1), 2) for i in range(5)]}
+
+    def results(self):
+        return [{"name": p.name, "cls": p.cls, "lvl": p.lvl, "kills": p.kills, "dmg": round(p.dmg_done), "heal": round(p.heal_done), "downs": p.downs}
+                for p in self.players.values()]
+
+
+def angdiff(a, b):
+    d = (a - b + math.pi) % (2 * math.pi) - math.pi
+    return d
+
+
+KIND_LIST = list(LARVAE)
+KIND_IDX = {k: i for i, k in enumerate(KIND_LIST)}
+
+# =====================================================================================
+#  Serveur HTTP + WebSocket minimal
+# =====================================================================================
+GAME = Game()
+CLIENTS = {}  # writer -> player_id or None
+
+
+def ws_frame(data: bytes, opcode=1):
+    n = len(data)
+    if n < 126:
+        hdr = struct.pack("!BB", 0x80 | opcode, n)
+    elif n < 65536:
+        hdr = struct.pack("!BBH", 0x80 | opcode, 126, n)
+    else:
+        hdr = struct.pack("!BBQ", 0x80 | opcode, 127, n)
+    return hdr + data
+
+
+async def ws_read(reader):
+    b1, b2 = await reader.readexactly(2)
+    op = b1 & 0x0F
+    n = b2 & 0x7F
+    if n == 126:
+        n = struct.unpack("!H", await reader.readexactly(2))[0]
+    elif n == 127:
+        n = struct.unpack("!Q", await reader.readexactly(8))[0]
+    mask = await reader.readexactly(4) if b2 & 0x80 else None
+    data = await reader.readexactly(n)
+    if mask:
+        data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+    return op, data
+
+
+def send(writer, obj):
+    try:
+        if writer.transport.get_write_buffer_size() > 2_000_000:
+            return
+        writer.write(ws_frame(json.dumps(obj, separators=(",", ":")).encode()))
+    except Exception:
+        pass
+
+
+def broadcast(obj):
+    frame = ws_frame(json.dumps(obj, separators=(",", ":")).encode())
+    for w in list(CLIENTS):
+        try:
+            if w.transport.get_write_buffer_size() < 2_000_000:
+                w.write(frame)
+        except Exception:
+            pass
+
+
+NEAR_SELF, NEAR_MATE, EV_RANGE = 2600, 1500, 3000
+GLOBAL_EVENTS = {"ann", "lvl", "ping", "buff", "hurt", "gf", "ba", "gh", "snd", "lob", "cast", "shot", "emerge"}
+
+
+def filtered_snapshot(snap, me):
+    """ne garde que les larves et événements proches du joueur (ou de ses coéquipiers, vision partagée)"""
+    others = [(q.x, q.y) for q in GAME.players.values() if q is not me and q.state != "dead"]
+
+    def near(x, y, r_self, r_mate):
+        if abs(x - me.x) < r_self and abs(y - me.y) < r_self:
+            return True
+        for (ox, oy) in others:
+            if abs(x - ox) < r_mate and abs(y - oy) < r_mate:
+                return True
+        return False
+
+    out = dict(snap)
+    out["l"] = [l for l in snap["l"] if (l[6] & 8) or near(l[2], l[3], NEAR_SELF, NEAR_MATE)]
+    out["ev"] = [e for e in snap["ev"] if e.get("e") in GLOBAL_EVENTS or "x" not in e or near(e["x"], e["y"], EV_RANGE, NEAR_MATE)]
+    return out
+
+
+def init_msg(pid):
+    p = GAME.players.get(pid)
+    return {"t": "init", "you": pid, "map": GAME.map, "kinds": KIND_LIST, "phase": GAME.phase,
+            "classes": {k: {**v, "talents": talent_tree(k), "abil": SECONDARY_NAMES[k], "icons": ICONS[k], "rmbIcon": ICON_RMB[k],
+                            "anames": [CLASS_TALENTS[k][i][0] for i in range(3)]} for k, v in CLASSES.items()},
+            "shop": SHOP_ITEMS}
+
+
+def handle_msg(writer, msg):
+    pid = CLIENTS.get(writer)
+    t = msg.get("t")
+    if t == "join":
+        if pid and pid in GAME.players:
+            del GAME.players[pid]
+        p = GAME.add_player(str(msg.get("name", ""))[:16], msg.get("cls", "gunner"))
+        CLIENTS[writer] = p.id
+        send(writer, init_msg(p.id))
+        broadcast(GAME.roster())
+        GAME.announce(f"{p.name} ({CLASSES[p.cls]['name']}) rejoint l'équipe", "#9fe0ff")
+        return
+    if t == "pp":  # mesure du ping
+        send(writer, {"t": "pp", "c": msg.get("c")})
+        return
+    p = GAME.players.get(pid)
+    if t == "start":
+        GAME.start()
+        broadcast(GAME.roster())
+    elif t == "restart":
+        if GAME.phase in ("win", "lose"):
+            GAME.reset()
+            for w, i in CLIENTS.items():
+                if i in GAME.players:
+                    send(w, init_msg(i))
+            broadcast(GAME.roster())
+    elif not p:
+        return
+    elif t == "in":
+        if "px" in msg and p.ok() and p.rooted() and dist(float(msg["px"]), float(msg["py"]), p.x, p.y) > 4:
+            p.tp_seq += 1  # immobilisé : le client est recalé
+        elif "px" in msg and p.ok() and not p.dash and GAME.phase == "play":
+            now = GAME.time
+            px, py = float(msg["px"]), float(msg["py"])
+            dtc = max(0.03, min(0.5, now - p.last_in))
+            p.last_in = now
+            d = dist(px, py, p.x, p.y)
+            maxd = p.speed() * dtc * 1.6 + 40
+            if d > 450:
+                p.tp_seq += 1  # désynchronisation : le client se recale
+            else:
+                if d > maxd:
+                    px, py = p.x + (px - p.x) / d * maxd, p.y + (py - p.y) / d * maxd
+                px, py = GAME.col.push(max(20, min(W - 20, px)), max(20, min(H - 20, py)), PLAYER_R)
+                p.x, p.y = px, py
+                p.cpos_t = now
+        p.keys = int(msg.get("k", 0))
+        p.mx, p.my = float(msg.get("mx", p.x)), float(msg.get("my", p.y))
+        p.lmb, p.rmb = bool(msg.get("l")), bool(msg.get("r"))
+    elif t == "ab":
+        GAME.use(p, int(msg.get("s", 2)), float(msg.get("mx", p.x)), float(msg.get("my", p.y)))
+    elif t == "tal":
+        tid = msg.get("id")
+        tree = {x["id"]: x for x in talent_tree(p.cls)}
+        if tid in tree and p.points > 0:
+            tdef = tree[tid]
+            if p.t(tid) < tdef["max"] and p.lvl >= tdef.get("lvl", 1) and (not tdef.get("req") or p.t(tdef["req"]) > 0):
+                hp_ratio = p.hp / p.max_hp()
+                p.talents[tid] = p.t(tid) + 1
+                p.points -= 1
+                if tid == "vit" and p.ok():
+                    p.hp = hp_ratio * p.max_hp()
+    elif t == "ping":
+        if GAME.time > p.ping_cd:
+            p.ping_cd = GAME.time + 0.8
+            GAME.ev(e="ping", id=p.id, x=round(float(msg.get("x", 0))), y=round(float(msg.get("y", 0))), k=msg.get("k", "go"))
+    elif t == "leave":
+        if pid in GAME.players:
+            name = GAME.players[pid].name
+            del GAME.players[pid]
+            GAME.turrets = {k: v for k, v in GAME.turrets.items() if v["owner"] != pid}
+            GAME.announce(f"{name} change de personnage", "#aaa")
+        CLIENTS[writer] = None
+        broadcast(GAME.roster())
+        send(writer, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"]})
+    elif t == "special":
+        GAME.special(p)
+    elif t == "buy":
+        GAME.buy(p, str(msg.get("id", "")))
+    elif t == "giveup":
+        if p.state == "down" and GAME.time - p.down_t0 >= DOWN_GIVEUP:
+            GAME.return_to_lab(p)
+            GAME.announce(f"{p.name} retourne au Bionolab", "#9fe0ff")
+    elif t == "dbg" and DEBUG:
+        p.tp_seq += 1
+        if "tp" in msg:
+            p.x, p.y = float(msg["tp"][0]), float(msg["tp"][1])
+        if "plateau" in msg:
+            q = GAME.map["plateaus"][int(msg["plateau"]) % len(GAME.map["plateaus"])]
+            p.x, p.y = q["c"]
+        if "tower" in msg:
+            t = GAME.towers[int(msg["tower"])]
+            p.x, p.y = t["x"] - 380, t["y"] + 120
+        if "gate" in msg:
+            g = GAME.gates[int(msg["gate"])]
+            p.x, p.y = g["x"] + 120, g["y"] + 40
+        if "lvl" in msg:
+            for _ in range(int(msg["lvl"])):
+                GAME.level_up(p, silent=True)
+        if "threat" in msg:
+            GAME.threat_lvl = int(msg["threat"])
+        if "towers" in msg:
+            for tw in GAME.towers:
+                tw["hp"] = 0
+    elif t == "chat":
+        txt = str(msg.get("m", ""))[:400].strip()
+        if txt:
+            if DEBUG:
+                print("chat", p.name, ":", txt, flush=True)
+            broadcast({"t": "chat", "name": p.name, "cls": p.cls, "m": txt})
+
+
+async def serve_http(reader, writer, method, path, headers):
+    path = path.split("?")[0]
+    if path == "/":
+        path = "/index.html"
+    fp = os.path.normpath(os.path.join(PUBLIC, path.lstrip("/")))
+    if not fp.startswith(PUBLIC) or not os.path.isfile(fp):
+        writer.write(b"HTTP/1.1 404 Not Found\r\nContent-Length: 9\r\nConnection: close\r\n\r\nnot found")
+        await writer.drain()
+        writer.close()
+        return
+    data = open(fp, "rb").read()
+    ctype = mimetypes.guess_type(fp)[0] or "application/octet-stream"
+    if fp.endswith(".js"):
+        ctype = "text/javascript"
+    cache = "no-cache" if fp.endswith((".js", ".html", ".css", ".json")) else "max-age=3600"
+    writer.write(f"HTTP/1.1 200 OK\r\nContent-Type: {ctype}\r\nContent-Length: {len(data)}\r\nCache-Control: {cache}\r\nConnection: close\r\n\r\n".encode() + data)
+    await writer.drain()
+    writer.close()
+
+
+async def on_conn(reader, writer):
+    try:
+        req = await reader.readuntil(b"\r\n\r\n")
+    except Exception:
+        writer.close()
+        return
+    lines = req.decode(errors="ignore").split("\r\n")
+    try:
+        method, path, _ = lines[0].split(" ", 2)
+    except ValueError:
+        writer.close()
+        return
+    headers = {}
+    for ln in lines[1:]:
+        if ":" in ln:
+            k, v = ln.split(":", 1)
+            headers[k.strip().lower()] = v.strip()
+    if headers.get("upgrade", "").lower() != "websocket":
+        await serve_http(reader, writer, method, path, headers)
+        return
+    key = headers.get("sec-websocket-key", "")
+    acc = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
+    writer.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {acc}\r\n\r\n".encode())
+    sock = writer.get_extra_info("socket")
+    if sock:
+        sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
+    CLIENTS[writer] = None
+    send(writer, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"]})
+    try:
+        while True:
+            op, data = await ws_read(reader)
+            if op == 8:
+                break
+            if op == 9:
+                writer.write(ws_frame(data, 10))
+                continue
+            if op == 1:
+                try:
+                    handle_msg(writer, json.loads(data))
+                except Exception as e:
+                    print("msg error:", e)
+    except (asyncio.IncompleteReadError, ConnectionError, OSError):
+        pass
+    finally:
+        pid = CLIENTS.pop(writer, None)
+        if pid in GAME.players:
+            name = GAME.players[pid].name
+            del GAME.players[pid]
+            GAME.turrets = {k: v for k, v in GAME.turrets.items() if v["owner"] != pid}
+            GAME.announce(f"{name} a quitté la partie", "#aaa")
+            broadcast(GAME.roster())
+        if not any(not getattr(q, "ai", False) for q in GAME.players.values()) and GAME.phase != "lobby":
+            GAME.reset()
+        try:
+            writer.close()
+        except Exception:
+            pass
+
+
+async def game_loop():
+    tick = 0
+    nxt = time.perf_counter()
+    last_phase = GAME.phase
+    while True:
+        nxt += TICK
+        try:
+            GAME.step(TICK)
+        except Exception as e:
+            import traceback
+            traceback.print_exc()
+        tick += 1
+        if GAME.phase != last_phase:
+            last_phase = GAME.phase
+            broadcast(GAME.roster())
+            if GAME.phase in ("win", "lose"):
+                broadcast({"t": "end", "win": GAME.phase == "win", "time": round(GAME.time - GAME.t0), "threat": GAME.threat_lvl, "results": GAME.results()})
+        if tick % SNAP_EVERY == 0 and CLIENTS:
+            snap = GAME.snapshot()
+            GAME.events = []
+            for w, pid in list(CLIENTS.items()):
+                if pid in GAME.players:  # les fenêtres encore dans le menu ne reçoivent pas l'état du jeu
+                    send(w, filtered_snapshot(snap, GAME.players[pid]))
+                    send(w, GAME.private(GAME.players[pid]))
+        delay = nxt - time.perf_counter()
+        if delay < -0.5:
+            nxt = time.perf_counter()
+        await asyncio.sleep(max(0, delay))
+
+
+def local_ips():
+    ips = set()
+    try:
+        s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
+        s.connect(("10.255.255.255", 1))
+        ips.add(s.getsockname()[0])
+        s.close()
+    except Exception:
+        pass
+    try:
+        for info in socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET):
+            ips.add(info[4][0])
+    except Exception:
+        pass
+    return sorted(i for i in ips if not i.startswith("127."))
+
+
+async def main():
+    srv = await asyncio.start_server(on_conn, "0.0.0.0", PORT)
+    print("=" * 60)
+    print(" BIONOLABS DEFENSE — serveur lancé")
+    print(f"  Sur ce PC      : http://localhost:{PORT}")
+    for ip in local_ips():
+        print(f"  Sur le réseau  : http://{ip}:{PORT}")
+    print("=" * 60, flush=True)
+    asyncio.create_task(game_loop())
+    async with srv:
+        await srv.serve_forever()
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(main())
+    except KeyboardInterrupt:
+        pass

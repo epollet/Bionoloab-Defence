@@ -1,0 +1,589 @@
+// Rendu du monde : murailles, portes, plateaux/falaises, sol, bâtiment du labo + collisions côté client.
+import { makeGroundBits } from './proc.js';
+const WALL_HALF = 26, WALL_H = 58, PILLAR_R = 34, CLIFF_H = 66, LABWALL_H = 78;
+
+export class World {
+  constructor(G, map) {
+    this.G = G; // { ctx, IMG, drawSprite, shadow, hpBar, label }
+    this.m = map;
+    const ctx = G.ctx;
+    const pat = (n) => (G.IMG[n] ? ctx.createPattern(G.IMG[n], 'repeat') : null);
+    this.P = {
+      grass: pat('tile_grass'), sand: pat('tile_sand'), path: pat('tile_path'), water: pat('tile_water'),
+      floor: pat('tile_floor'), stone: pat('tile_wallstone'), cliff: pat('tile_cliff'), hazard: this.hazardPattern(ctx),
+    };
+    // géométrie précalculée
+    this.wallBoxes = map.wallSegs.map(([ax, ay, bx, by]) => this.box(ax, ay, bx, by, WALL_HALF, WALL_H));
+    this.buildLab(map);
+    if (map.shopRect) this.buildShop(map);
+    this.buildGround(map);
+    this.plateaus = map.plateaus.map((q) => {
+      const n = q.poly.length, r0 = q.ramp, r2 = (q.ramp + 2) % n;
+      const xs = q.poly.map((p) => p[0]), ys = q.poly.map((p) => p[1]);
+      const a = q.poly[r0], c = q.poly[r2];
+      let ox = (a[0] + c[0]) / 2 - q.c[0], oy = (a[1] + c[1]) / 2 - q.c[1];
+      const ol = Math.hypot(ox, oy) || 1; ox /= ol; oy /= ol;
+      const RL = q.kind === 'watch' ? 70 : 115; // longueur de l'escalier
+      const ramp = [a, q.poly[(q.ramp + 1) % n], c, [c[0] + ox * RL, c[1] + oy * RL + CLIFF_H], [a[0] + ox * RL, a[1] + oy * RL + CLIFF_H]];
+      return { ...q, bb: [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys) + CLIFF_H], ramp, rampEdges: [q.ramp, (q.ramp + 1) % n] };
+    });
+    // collisions
+    this.segs = [];
+    for (const s of map.wallSegs) this.segs.push([...s, WALL_HALF]);
+    for (const q of map.plateaus) {
+      const n = q.poly.length;
+      for (let k = 0; k < n; k++) if (k !== q.ramp && k !== (q.ramp + 1) % n) this.segs.push([...q.poly[k], ...q.poly[(k + 1) % n], 6]);
+    }
+    for (const s of map.labSegs) this.segs.push([...s, 12]);
+    for (const s of map.shopSegs || []) this.segs.push([...s, 12]);
+    for (const s of map.ridgeSegs || []) this.segs.push([...s, 30]);
+    this.circles = [];
+    for (const g of map.gates) { this.circles.push([...g.p1, PILLAR_R], [...g.p2, PILLAR_R]); }
+    for (const o of map.obstacles || []) this.circles.push(o);
+    // crêtes rocheuses : boîtes en relief
+    this.ridgeBoxes = (map.ridgeSegs || []).map(([ax, ay, bx, by]) => this.box(ax, ay, bx, by, 30, 72));
+    this.roofAlpha = null;
+    this.gateShake = [0, 0, 0];
+  }
+
+  hazardPattern(ctx) {
+    const c = document.createElement('canvas'); c.width = c.height = 32;
+    const g = c.getContext('2d');
+    g.fillStyle = '#f2c200'; g.fillRect(0, 0, 32, 32);
+    g.fillStyle = '#222';
+    for (let i = -32; i < 64; i += 16) { g.beginPath(); g.moveTo(i, 0); g.lineTo(i + 8, 0); g.lineTo(i + 8 - 32, 32); g.lineTo(i - 32, 32); g.fill(); }
+    return ctx.createPattern(c, 'repeat');
+  }
+
+  box(ax, ay, bx, by, half, hgt) {
+    const dx = bx - ax, dy = by - ay, l = Math.hypot(dx, dy) || 1;
+    const nx = -dy / l * half, ny = dx / l * half;
+    const base = [[ax + nx, ay + ny], [bx + nx, by + ny], [bx - nx, by - ny], [ax - nx, ay - ny]];
+    return { base, top: base.map(([x, y]) => [x, y - hgt]), y: Math.max(ay, by), x: (ax + bx) / 2, hgt };
+  }
+
+  drawBox(b, face, top, rim, alpha = 1) {
+    const ctx = this.G.ctx;
+    ctx.globalAlpha = alpha;
+    for (let i = 0; i < 4; i++) {
+      const p = b.base[i], q = b.base[(i + 1) % 4];
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.lineTo(q[0], q[1] - b.hgt); ctx.lineTo(p[0], p[1] - b.hgt); ctx.closePath();
+      for (const f of face) { ctx.fillStyle = f; ctx.fill(); }
+    }
+    ctx.beginPath(); b.top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    for (const f of top) { ctx.fillStyle = f; ctx.fill(); }
+    if (rim) { ctx.strokeStyle = rim; ctx.lineWidth = 2; ctx.stroke(); }
+    ctx.globalAlpha = 1;
+  }
+
+  // ------------------------------------------------------------------ bâtiment : murs raccordés
+  buildShop(map) {
+    const [x0, y0, x1, y1] = map.shopRect, [dl, dr] = map.shopDoor, h = 14, HG = 70;
+    const P = [];
+    const add = (ax, ay, bx, by, kind, hh = h, hgt = HG) => P.push({ b: this.box(ax, ay, bx, by, hh, hgt), kind, ax, bx, ay });
+    add(x0 - h, y0, x1 + h, y0, 'north');
+    for (let y = y0 + h; y < y1 - h; y += 40) { const yb = Math.min(y + 40, y1 - h); add(x0, y, x0, yb, 'side'); add(x1, y, x1, yb, 'side'); }
+    add(x0 - h, y1, dl, y1, 'south');
+    add(dr, y1, x1 + h, y1, 'south');
+    add(dl - 10, y1, dl + 6, y1, 'post', h + 5, HG + 14);
+    add(dr - 6, y1, dr + 10, y1, 'post', h + 5, HG + 14);
+    this.shopPieces = P;
+  }
+
+  drawShopPiece(pc) {
+    const ctx = this.G.ctx;
+    const fade = (pc.kind === 'south' || pc.kind === 'post') ? (this.shopFade ?? 1) : 1;
+    const face = pc.kind === 'post' ? ['#5b3d1f'] : [this.woodPattern(), 'rgba(40,20,0,.25)'];
+    const top = pc.kind === 'post' ? ['#7a5230'] : ['#c9955a', 'rgba(255,240,200,.15)'];
+    this.drawBox(pc.b, face, top, 'rgba(40,20,5,.7)', fade);
+    if (pc.kind === 'south') {
+      ctx.globalAlpha = fade;
+      const yb = pc.ay + 14, ax = Math.min(pc.ax, pc.bx), bx = Math.max(pc.ax, pc.bx);
+      for (let x = ax + 22; x + 30 < bx - 8; x += 58) { ctx.fillStyle = '#ffe9b0'; ctx.fillRect(x, yb - pc.b.hgt * 0.8, 30, 22); ctx.strokeStyle = '#3d2610'; ctx.lineWidth = 2; ctx.strokeRect(x, yb - pc.b.hgt * 0.8, 30, 22); }
+      ctx.globalAlpha = 1;
+    }
+  }
+
+  drawShopFloor() {
+    if (!this.m.shopRect) return;
+    const ctx = this.G.ctx, [x0, y0, x1, y1] = this.m.shopRect;
+    ctx.fillStyle = this.woodPattern(); ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.fillStyle = 'rgba(255,230,180,.12)'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    // tapis
+    const cx = (x0 + x1) / 2, cy = (y0 + y1) / 2 + 30;
+    ctx.fillStyle = '#7a2f2f'; ctx.fillRect(cx - 110, cy - 50, 220, 100);
+    ctx.strokeStyle = '#e8c070'; ctx.lineWidth = 4; ctx.strokeRect(cx - 100, cy - 40, 200, 80);
+    const [dl, dr] = this.m.shopDoor;
+    ctx.fillStyle = '#6b4a2a'; ctx.fillRect(dl + 8, y1 - 8, dr - dl - 16, 32);
+  }
+
+  drawShopDoorSign() {
+    const ctx = this.G.ctx, [x0, , x1, y1] = this.m.shopRect, [dl, dr] = this.m.shopDoor, dc = (dl + dr) / 2;
+    ctx.save(); ctx.globalAlpha = this.shopFade ?? 1;
+    const sy = y1 + 5 - 70 - 32;
+    ctx.fillStyle = '#3d2610'; ctx.fillRect(dl - 50, sy, dr - dl + 100, 26);
+    ctx.strokeStyle = '#e8c070'; ctx.lineWidth = 3; ctx.strokeRect(dl - 50, sy, dr - dl + 100, 26);
+    this.G.label('BOUTIQUE', dc, sy + 19, '#ffe9a8', 16);
+    ctx.restore();
+  }
+
+  buildLab(map) {
+    const [x0, y0, x1, y1] = map.labRect, [dl, dr] = map.labDoor, h = 14;
+    const P = [];
+    const add = (ax, ay, bx, by, kind, hh = h, hgt = LABWALL_H) => P.push({ b: this.box(ax, ay, bx, by, hh, hgt), kind, ax, bx, ay });
+    add(x0 - h, y0, x1 + h, y0, 'north');
+    const balc = map.balconies || [];
+    for (let y = y0 + h; y < y1 - h; y += 40) {
+      const yb = Math.min(y + 40, y1 - h);
+      add(x0, y, x0, yb, 'side');
+      if (!balc.some(([a, b]) => yb > a && y < b)) add(x1, y, x1, yb, 'side'); // ouvertures vers les balcons
+    }
+    add(x0 - h, y1, dl, y1, 'south');
+    add(dr, y1, x1 + h, y1, 'south');
+    add(dl - 10, y1, dl + 6, y1, 'post', h + 5, LABWALL_H + 14);
+    add(dr - 6, y1, dr + 10, y1, 'post', h + 5, LABWALL_H + 14);
+    this.labPieces = P;
+    this.labDoorOpen = 0;
+  }
+
+  drawLabPiece(pc) {
+    const ctx = this.G.ctx;
+    const face = pc.kind === 'post' ? ['#2f8f86', 'rgba(0,0,0,.15)'] : ['#eef3f3', 'rgba(0,40,40,.12)'];
+    const top = pc.kind === 'post' ? ['#3fb3a8'] : ['#d8e4e6', 'rgba(63,179,168,.25)'];
+    const fade = (pc.kind === 'south' || pc.kind === 'post') ? (this.southFade ?? 1) : 1;
+    this.drawBox(pc.b, face, top, 'rgba(20,40,40,.55)', fade);
+    ctx.globalAlpha = fade;
+    if (pc.kind === 'north' || pc.kind === 'south') {
+      const hgt = pc.b.hgt, yb = pc.ay + 14, ax = Math.min(pc.ax, pc.bx), bx = Math.max(pc.ax, pc.bx);
+      // bandeau turquoise
+      ctx.fillStyle = '#3fb3a8'; ctx.fillRect(ax, yb - hgt * 0.32, bx - ax, 7);
+      if (pc.kind === 'south') {
+        // fenêtres côté extérieur
+        for (let x = ax + 26; x + 34 < bx - 10; x += 62) {
+          ctx.fillStyle = '#9fd8e6'; ctx.fillRect(x, yb - hgt * 0.85, 34, 24);
+          ctx.fillStyle = 'rgba(255,255,255,.55)'; ctx.fillRect(x + 4, yb - hgt * 0.85 + 3, 8, 18);
+          ctx.strokeStyle = '#2a4d55'; ctx.lineWidth = 2; ctx.strokeRect(x, yb - hgt * 0.85, 34, 24);
+        }
+      } else {
+        // logo sur le mur du fond (vu de l'intérieur)
+        const cx = (ax + bx) / 2;
+        ctx.fillStyle = '#16343a'; ctx.fillRect(cx - 120, yb - hgt * 0.9, 240, 34);
+        ctx.strokeStyle = '#3fb3a8'; ctx.lineWidth = 3; ctx.strokeRect(cx - 120, yb - hgt * 0.9, 240, 34);
+        this.helix(cx - 98, yb - hgt * 0.9 + 17, 26, 12);
+        this.G.label('BIONOLABS', cx + 14, yb - hgt * 0.9 + 25, '#7fffe9', 20);
+      }
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  helix(x, y, w, hgt) {
+    const ctx = this.G.ctx;
+    for (const [ph, col] of [[0, '#7fffe9'], [Math.PI, '#3fb3a8']]) {
+      ctx.strokeStyle = col; ctx.lineWidth = 2.5; ctx.beginPath();
+      for (let i = 0; i <= 20; i++) { const t = i / 20; const px = x - w / 2 + t * w, py = y + Math.sin(t * Math.PI * 2 + ph) * hgt / 2; i ? ctx.lineTo(px, py) : ctx.moveTo(px, py); }
+      ctx.stroke();
+    }
+  }
+
+  drawLabDoor(now, players) {
+    const ctx = this.G.ctx;
+    ctx.save(); ctx.globalAlpha = this.southFade ?? 1;
+    const [, , , y1] = this.m.labRect, [dl, dr] = this.m.labDoor, dc = (dl + dr) / 2;
+    const near = players.some(([x, y]) => Math.abs(x - dc) < 110 && Math.abs(y - y1) < 110);
+    this.labDoorOpen += ((near ? 1 : 0) - this.labDoorOpen) * 0.2;
+    const L = (dr - dl) / 2 - 6, o = this.labDoorOpen * (L - 6);
+    const glass = ['rgba(170,230,240,.55)', 'rgba(255,255,255,.08)'], top = ['#3fb3a8'];
+    this.drawBox(this.box(dl + 6 - o, y1, dc - o, y1, 5, LABWALL_H - 10), glass, top, 'rgba(20,60,60,.6)');
+    this.drawBox(this.box(dc + o, y1, dr - 6 + o, y1, 5, LABWALL_H - 10), glass, top, 'rgba(20,60,60,.6)');
+    // enseigne au-dessus de l'entrée
+    const sy = y1 + 5 - LABWALL_H - 34;
+    ctx.fillStyle = '#16343a'; ctx.fillRect(dl - 40, sy, dr - dl + 80, 26);
+    ctx.strokeStyle = '#3fb3a8'; ctx.lineWidth = 3; ctx.strokeRect(dl - 40, sy, dr - dl + 80, 26);
+    this.G.label('BIONOLABS', dc, sy + 19, '#7fffe9', 16);
+    // voyant
+    ctx.fillStyle = near ? '#5dff6e' : '#7fffe9'; ctx.beginPath(); ctx.arc(dc, sy - 6, 3, 0, 7); ctx.fill();
+    ctx.restore();
+  }
+
+  drawSignboard(x, y) {
+    const ctx = this.G.ctx;
+    ctx.fillStyle = '#5b4a3a'; ctx.fillRect(x - 92, y - 70, 8, 70); ctx.fillRect(x + 84, y - 70, 8, 70);
+    ctx.strokeStyle = '#1d1a14'; ctx.lineWidth = 2; ctx.strokeRect(x - 92, y - 70, 8, 70); ctx.strokeRect(x + 84, y - 70, 8, 70);
+    ctx.fillStyle = '#16343a'; ctx.fillRect(x - 108, y - 128, 216, 62);
+    ctx.strokeStyle = '#3fb3a8'; ctx.lineWidth = 4; ctx.strokeRect(x - 108, y - 128, 216, 62);
+    this.helix(x - 80, y - 97, 30, 22);
+    this.G.label('BIONOLABS', x + 18, y - 98, '#7fffe9', 22);
+    this.G.label('Laboratoire zebrafish', x + 18, y - 78, '#cfe', 12);
+  }
+
+  // ------------------------------------------------------------------ sol : cour pavée adoucie + herbe semée
+  buildGround(map) {
+    // cour : ellipse pavée aux bords irréguliers et fondus (pré-rendue une fois)
+    const W = 1700, H = 1360, cx = W / 2, cy = H / 2;
+    const c = document.createElement('canvas'); c.width = W; c.height = H;
+    const g = c.getContext('2d');
+    const im = this.G.IMG.tile_floor;
+    if (im) {
+      g.save(); g.translate(-(map.lab[0] - cx) % 256, -((map.lab[1] + 40) - cy) % 256);
+      g.fillStyle = g.createPattern(im, 'repeat'); g.fillRect(-256, -256, W + 512, H + 512); g.restore();
+    } else { g.fillStyle = '#bbb'; g.fillRect(0, 0, W, H); }
+    g.fillStyle = 'rgba(60,50,30,.12)'; g.fillRect(0, 0, W, H);
+    g.globalCompositeOperation = 'destination-in';
+    g.save(); g.translate(cx, cy); g.scale(1, 0.78);
+    const gr = g.createRadialGradient(0, 0, 0, 0, 0, 760);
+    gr.addColorStop(0, 'rgba(0,0,0,1)'); gr.addColorStop(0.82, 'rgba(0,0,0,1)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = gr; g.beginPath(); g.arc(0, 0, 800, 0, 7); g.fill(); g.restore();
+    g.globalCompositeOperation = 'destination-out';
+    let sd = 17; const R = () => ((sd = (sd * 16807) % 2147483647) / 2147483647);
+    for (let i = 0; i < 90; i++) { const a = R() * 6.283, r = 640 + R() * 100; g.beginPath(); g.arc(cx + Math.cos(a) * r, cy + Math.sin(a) * r * 0.78, 20 + R() * 40, 0, 7); g.fillStyle = 'rgba(0,0,0,.6)'; g.fill(); }
+    g.globalCompositeOperation = 'source-over';
+    this.court = { c, x: map.lab[0] - cx, y: map.lab[1] + 40 - cy };
+
+    // herbe semée : touffes et cailloux, indexés sur une grille pour l'affichage
+    this.bits = makeGroundBits();
+    const pg = new Map(), PC = 100;
+    for (const pl of [map.trunk, ...map.branches, map.shopPath || []]) for (const [x, y] of pl) { const k = `${Math.floor(x / PC)},${Math.floor(y / PC)}`; if (!pg.has(k)) pg.set(k, []); pg.get(k).push([x, y]); }
+    const pathDist = (x, y) => {
+      let best = 1e9; const gx = Math.floor(x / PC), gy = Math.floor(y / PC);
+      for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const [px, py] of pg.get(`${gx + i},${gy + j}`) || []) { const d = (px - x) ** 2 + (py - y) ** 2; if (d < best) best = d; }
+      return Math.sqrt(best);
+    };
+    const [lx0, ly0, lx1, ly1] = map.labRect;
+    const inCourt = (x, y) => ((x - map.lab[0]) / 760) ** 2 + ((y - map.lab[1] - 40) / 600) ** 2 < 1;
+    const wallNear = (x, y) => map.wall.some(([wx, wy]) => Math.abs(wx - x) < 50 && Math.abs(wy - y) < 50);
+    this.bitGrid = new Map(); const BC = 300;
+    const put = (o) => { const k = `${Math.floor(o[0] / BC)},${Math.floor(o[1] / BC)}`; if (!this.bitGrid.has(k)) this.bitGrid.set(k, []); this.bitGrid.get(k).push(o); };
+    sd = 99;
+    const landX = map.shoreX - 480;
+    const area = (map.w * map.h) / (12000 * 2400);
+    for (let i = 0; i < 11000 * area; i++) {
+      const x = R() * landX, y = R() * map.h;
+      if (inCourt(x, y) || wallNear(x, y)) continue;
+      const pd = pathDist(x, y);
+      if (pd < 92) continue;
+      if (pd < 125 && R() < 0.6) { put([x, y, (R() * 3) | 0, 1, R() * 6]); continue; } // cailloux en bord de chemin
+      put([x, y, (R() * 5) | 0, 0, R() * 6]);
+    }
+    for (let i = 0; i < 700 * (map.h / 2400); i++) { const x = landX + R() * 470, y = R() * map.h; if (pathDist(x, y) > 90) put([x, y, (R() * 3) | 0, 1, 0]); }
+    this.BC = BC;
+    this.pathDist = pathDist;
+  }
+
+  drawCourt() { if (this.court) this.G.ctx.drawImage(this.court.c, this.court.x, this.court.y); }
+
+  drawBits(view, now, half = false) {
+    const ctx = this.G.ctx, BC = this.BC;
+    const wind = Math.sin(now / 2300) * 0.6 + 0.6;
+    for (let gx = Math.floor(view[0] / BC); gx <= Math.floor(view[2] / BC); gx++) {
+      for (let gy = Math.floor((view[1] - 40) / BC); gy <= Math.floor((view[3] + 40) / BC); gy++) {
+        const arr = this.bitGrid.get(`${gx},${gy}`);
+        if (!arr) continue;
+        for (let n = 0; n < arr.length; n += half ? 2 : 1) {
+          const [x, y, v, t, ph] = arr[n];
+          if (t === 0) { const im = this.bits.tufts[v]; const sw = Math.sin(now / 650 + ph + x * 0.01) * 1.6 * wind; ctx.drawImage(im, x - 15 + sw, y - 22, 30, 24); }
+          else { const im = this.bits.stones[v]; ctx.drawImage(im, x - 9, y - 6); }
+        }
+      }
+    }
+  }
+
+  // ------------------------------------------------------------------ collisions (prédiction locale)
+  push(x, y, r) {
+    for (let it = 0; it < 2; it++) {
+      for (const [ax, ay, bx, by, h] of this.segs) {
+        if (x < Math.min(ax, bx) - 80 || x > Math.max(ax, bx) + 80 || y < Math.min(ay, by) - 80 || y > Math.max(ay, by) + 80) continue;
+        const m = r + h, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
+        const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
+        const qx = ax + t * dx, qy = ay + t * dy, d = Math.hypot(x - qx, y - qy);
+        if (d < m && d > 1e-6) { x = qx + (x - qx) / d * m; y = qy + (y - qy) / d * m; }
+      }
+      for (const [cx, cy, cr] of this.circles) {
+        if (Math.abs(x - cx) > cr + r || Math.abs(y - cy) > cr + r) continue;
+        const d = Math.hypot(x - cx, y - cy);
+        if (d > 0 && d < cr + r) { x = cx + (x - cx) / d * (cr + r); y = cy + (y - cy) / d * (cr + r); }
+      }
+    }
+    return [x, y];
+  }
+  insideShop(x, y) { const r = this.m.shopRect; return !!r && x > r[0] && x < r[2] && y > r[1] && y < r[3]; }
+  insideLab(x, y) { const [x0, y0, x1, y1] = this.m.labRect; return x > x0 && x < x1 && y > y0 && y < y1; }
+
+  // ------------------------------------------------------------------ sol
+  drawGroundDetails(view, now) {
+    const { ctx } = this.G;
+    const m = this.m;
+    // taches de sol
+    if (!this.blotchImgs) {
+      this.blotchImgs = ['30,70,25,0.28', '190,180,90,0.2', '110,80,45,0.2'].map((c) => {
+        const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+        const g = cv.getContext('2d'), parts = c.split(','), rgb = parts.slice(0, 3).join(','), al = parts[3];
+        const gr = g.createRadialGradient(64, 64, 0, 64, 64, 64); gr.addColorStop(0, `rgba(${rgb},${al})`); gr.addColorStop(1, `rgba(${rgb},0)`);
+        g.fillStyle = gr; g.fillRect(0, 0, 128, 128); return cv;
+      });
+    }
+    for (const [x, y, r, k] of m.blotches) {
+      if (x + r < view[0] || x - r > view[2] || y + r < view[1] || y - r > view[3]) continue;
+      ctx.drawImage(this.blotchImgs[k], x - r, y - r * 0.75, r * 2, r * 1.5);
+    }
+  }
+
+  drawLabFloor() {
+    const { ctx } = this.G;
+    this.drawShopFloor();
+    const [x0, y0, x1, y1] = this.m.labRect;
+    ctx.fillStyle = this.P.floor || '#ccc'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    ctx.fillStyle = 'rgba(255,240,210,.12)'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    // coin cuisine : carrelage damier
+    ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, 380, 300); ctx.clip();
+    for (let i = 0; i < 16; i++) for (let j = 0; j < 13; j++) { ctx.fillStyle = (i + j) % 2 ? 'rgba(180,60,50,.35)' : 'rgba(255,255,255,.35)'; ctx.fillRect(x0 + i * 26, y0 + j * 26, 26, 26); }
+    ctx.restore();
+    // zone du comptoir : on y mange pour se soigner
+    const [hx, hy] = this.m.healPos, hr = this.m.healR;
+    ctx.fillStyle = 'rgba(255,211,77,.16)'; ctx.beginPath(); ctx.ellipse(hx, hy, hr, hr * 0.62, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = 'rgba(255,211,77,.55)'; ctx.lineWidth = 3; ctx.setLineDash([10, 8]); ctx.stroke(); ctx.setLineDash([]);
+    this.G.label('COMPTOIR — on mange ici', hx, hy + hr * 0.62 - 10, 'rgba(255,225,140,.85)', 13);
+    // logo au sol
+    const lcx = (x0 + x1) / 2 + 40, lcy = (y0 + y1) / 2 + 60;
+    ctx.save(); ctx.globalAlpha = 0.28; ctx.strokeStyle = '#2a8f86'; ctx.lineWidth = 6;
+    ctx.beginPath(); ctx.ellipse(lcx, lcy, 95, 62, 0, 0, 7); ctx.stroke();
+    this.helix(lcx, lcy - 12, 90, 30);
+    this.G.label('BIONOLABS', lcx, lcy + 34, '#2a8f86', 22);
+    ctx.restore();
+    for (const q of this.plateaus) if (q.balcony) this.drawWatch(q);
+    // paillasson devant la porte
+    const [dl, dr] = this.m.labDoor;
+    ctx.fillStyle = '#6b4a2a'; ctx.fillRect(dl + 10, y1 - 8, dr - dl - 20, 36);
+    ctx.strokeStyle = '#3d2a17'; ctx.lineWidth = 3; ctx.strokeRect(dl + 10, y1 - 8, dr - dl - 20, 36);
+  }
+
+  drawPlateaus(view) {
+    const { ctx } = this.G;
+    for (const q of this.plateaus) {
+      if (q.kind === 'watch') { if (!(q.bb[2] < view[0] || q.bb[0] > view[2] || q.bb[3] < view[1] || q.bb[1] - 60 > view[3])) this.drawWatch(q); continue; }
+      if (q.bb[2] < view[0] || q.bb[0] > view[2] || q.bb[3] < view[1] || q.bb[1] - 60 > view[3]) continue;
+      const poly = q.poly, n = poly.length;
+      // ombre portée
+      ctx.fillStyle = 'rgba(0,0,0,.28)';
+      ctx.beginPath(); poly.forEach(([x, y], i) => (i ? ctx.lineTo(x + 30, y + CLIFF_H + 22) : ctx.moveTo(x + 30, y + CLIFF_H + 22))); ctx.closePath(); ctx.fill();
+      // escalier de pierre
+      this.drawStairs(q, 'stone');
+      // faces de falaise
+      for (let k = 0; k < n; k++) {
+        if (q.rampEdges.includes(k)) continue;
+        const p = poly[k], o = poly[(k + 1) % n];
+        if (o[0] - p[0] > 0 && false) continue;
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(o[0], o[1]); ctx.lineTo(o[0], o[1] + CLIFF_H); ctx.lineTo(p[0], p[1] + CLIFF_H); ctx.closePath();
+        ctx.fillStyle = this.P.cliff || '#7a6550'; ctx.fill();
+        // ombrage selon l'orientation
+        const sh = 0.15 + 0.3 * Math.max(0, (p[0] - o[0]) / (Math.hypot(o[0] - p[0], o[1] - p[1]) || 1));
+        ctx.fillStyle = `rgba(20,10,0,${sh})`; ctx.fill();
+      }
+      // dessus
+      ctx.beginPath(); poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+      ctx.fillStyle = this.P.grass || '#5a8f45'; ctx.fill();
+      ctx.fillStyle = 'rgba(255,250,200,.16)'; ctx.fill();
+      ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 26; ctx.stroke(); ctx.restore();
+      // bord
+      ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(200,220,120,.95)';
+      ctx.beginPath();
+      for (let k = 0; k < n; k++) {
+        if (q.rampEdges.includes(k)) continue;
+        const p = poly[k], o = poly[(k + 1) % n];
+        ctx.moveTo(p[0], p[1]); ctx.lineTo(o[0], o[1]);
+      }
+      ctx.stroke();
+    }
+  }
+
+  woodPattern() {
+    if (this._wood) return this._wood;
+    const c = document.createElement('canvas'); c.width = 64; c.height = 64;
+    const g = c.getContext('2d');
+    for (let i = 0; i < 4; i++) { g.fillStyle = ['#a8743f', '#9a6a38', '#b27c44', '#946434'][i]; g.fillRect(0, i * 16, 64, 16); g.fillStyle = 'rgba(40,25,10,.55)'; g.fillRect(0, i * 16 + 15, 64, 1.5); g.fillRect((i * 23) % 64, i * 16, 1.5, 16); }
+    this._wood = this.G.ctx.createPattern(c, 'repeat');
+    return this._wood;
+  }
+
+  // escalier entre le bord du plateau (a-c) et le sol (e-d) : marches, bordures, rochers ou rampes en bois
+  drawStairs(q, kind) {
+    const ctx = this.G.ctx;
+    const [a, , c, d, e] = q.ramp;
+    const L = (p, r, t) => [p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t];
+    const wood = kind === 'wood', N = wood ? 5 : 7;
+    // assise sombre sous les marches
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1] + 6); ctx.lineTo(e[0], e[1] + 6); ctx.closePath();
+    ctx.fillStyle = wood ? '#3d2610' : '#4d463d'; ctx.fill();
+    for (let i = 0; i < N; i++) {
+      const t0 = i / N, t1 = (i + 1) / N;
+      const p0 = L(a, e, t0), p1 = L(c, d, t0), p2 = L(c, d, t1), p3 = L(a, e, t1);
+      // contremarche (bande sombre) puis marche (claire), légèrement décalées pour l'effet de relief
+      ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath();
+      ctx.fillStyle = wood ? (i % 2 ? '#a8743f' : '#b27c44') : (i % 2 ? '#b9b2a3' : '#c7c0b1'); ctx.fill();
+      const r = 0.38;
+      const q0 = L(p3, p0, r), q1 = L(p2, p1, r);
+      ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath();
+      ctx.fillStyle = wood ? 'rgba(60,35,15,.55)' : 'rgba(70,62,52,.55)'; ctx.fill();
+      ctx.strokeStyle = wood ? 'rgba(40,25,10,.8)' : 'rgba(50,45,38,.7)'; ctx.lineWidth = 1.5;
+      ctx.beginPath(); ctx.moveTo(p3[0], p3[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
+    }
+    if (wood) {
+      // limons + rampes avec poteaux
+      ctx.strokeStyle = '#5b3d1f'; ctx.lineWidth = 6;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(e[0], e[1]); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
+      for (const [p, r] of [[a, e], [c, d]]) {
+        ctx.fillStyle = '#4a2f16';
+        for (const t of [0, 0.5, 1]) { const m = L(p, r, t); ctx.fillRect(m[0] - 2.5, m[1] - 20, 5, 20); }
+        ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(p[0], p[1] - 20); ctx.lineTo(r[0], r[1] - 20); ctx.stroke();
+      }
+    } else {
+      // bordures de pierre + rochers au pied et en haut
+      ctx.strokeStyle = '#6f6a62'; ctx.lineWidth = 9;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(e[0], e[1]); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
+      ctx.strokeStyle = 'rgba(30,25,20,.6)'; ctx.lineWidth = 2; ctx.stroke();
+      for (const [p, s] of [[e, 15], [d, 15], [a, 11], [c, 11]]) {
+        ctx.beginPath(); ctx.ellipse(p[0], p[1] - 4, s, s * 0.75, 0.3, 0, 7); ctx.fillStyle = '#8d877c'; ctx.fill();
+        ctx.strokeStyle = 'rgba(30,25,20,.7)'; ctx.lineWidth = 2; ctx.stroke();
+        ctx.beginPath(); ctx.ellipse(p[0] - s * 0.3, p[1] - 4 - s * 0.3, s * 0.35, s * 0.25, 0, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fill();
+      }
+    }
+  }
+
+  drawWatch(q) {
+    const ctx = this.G.ctx, poly = q.poly, n = poly.length, H = CLIFF_H;
+    // escalier en bois
+    this.drawStairs(q, 'wood');
+    // pieds / faces
+    for (let k = 0; k < n; k++) {
+      if (q.rampEdges.includes(k)) continue;
+      const p = poly[k], o = poly[(k + 1) % n];
+      ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(o[0], o[1]); ctx.lineTo(o[0], o[1] + H); ctx.lineTo(p[0], p[1] + H); ctx.closePath();
+      ctx.fillStyle = '#6b4626'; ctx.fill(); ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fill();
+    }
+    for (const p of poly) { ctx.fillStyle = '#4a2f16'; ctx.fillRect(p[0] - 5, p[1], 10, H + 4); }
+    // plancher
+    ctx.beginPath(); poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    ctx.fillStyle = this.woodPattern(); ctx.fill();
+    ctx.strokeStyle = '#3d2610'; ctx.lineWidth = 4; ctx.stroke();
+    // garde-corps
+    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 4; ctx.beginPath();
+    for (let k = 0; k < n; k++) { if (q.rampEdges.includes(k)) continue; const p = poly[k], o = poly[(k + 1) % n]; ctx.moveTo(p[0], p[1] - 16); ctx.lineTo(o[0], o[1] - 16); }
+    ctx.stroke();
+    for (const p of poly) { ctx.fillStyle = '#5b3d1f'; ctx.fillRect(p[0] - 3, p[1] - 18, 6, 18); }
+  }
+
+  // ------------------------------------------------------------------ objets triés en profondeur
+  collect(list, view, snap, now, localInside) {
+    const m = this.m;
+    const inView = (x, y, pad = 300) => x > view[0] - pad && x < view[2] + pad && y > view[1] - pad && y < view[3] + pad;
+    const stoneFace = [this.P.stone || '#888', 'rgba(0,0,0,.38)'];
+    const stoneTop = [this.P.stone || '#aaa', 'rgba(255,255,255,.12)'];
+    for (const b of this.wallBoxes) if (inView(b.x, b.y)) list.push({ y: b.y, f: () => this.drawBox(b, stoneFace, stoneTop, 'rgba(0,0,0,.35)') });
+    const rockFace = [this.P.cliff || '#7a6550', 'rgba(20,10,0,.3)'], rockTop = [this.P.cliff || '#8a7560', 'rgba(110,140,60,.35)'];
+    for (const b of this.ridgeBoxes) if (inView(b.x, b.y)) list.push({ y: b.y, f: () => this.drawBox(b, rockFace, rockTop, 'rgba(30,20,10,.5)') });
+    // portes
+    m.gates.forEach((g, i) => {
+      if (!inView(g.x, g.y, 400)) return;
+      const hp = snap.gates[i], open = snap.gopen ? snap.gopen[i] : 0;
+      const sh = this.gateShake[i] > now ? (Math.random() - 0.5) * 6 : 0;
+      const [p1x, p1y] = g.p1, [p2x, p2y] = g.p2;
+      const L = Math.hypot(p2x - p1x, p2y - p1y), tx = (p2x - p1x) / L, ty = (p2y - p1y) / L;
+      const leaf = L / 2 - PILLAR_R + 4, vis = leaf * (1 - open);
+      list.push({ y: g.y, f: () => {
+        if (hp > 0) {
+          if (vis > 4) {
+            const a1 = [p1x + tx * (PILLAR_R - 6) + sh, p1y + ty * (PILLAR_R - 6)];
+            const a2 = [p2x - tx * (PILLAR_R - 6) + sh, p2y - ty * (PILLAR_R - 6)];
+            const face = ['#6f7a83', 'rgba(0,0,0,.15)'], top = [this.P.hazard, 'rgba(0,0,0,.05)'];
+            this.drawBox(this.box(a1[0], a1[1], a1[0] + tx * vis, a1[1] + ty * vis, 13, 62), face, top, '#222');
+            this.drawBox(this.box(a2[0] - tx * vis, a2[1] - ty * vis, a2[0], a2[1], 13, 62), face, top, '#222');
+          }
+        } else {
+          const { ctx } = this.G;
+          for (let k = 0; k < 7; k++) {
+            const t = (k + 0.5) / 7, x = p1x + (p2x - p1x) * t + Math.sin(k * 7.3) * 18, y = p1y + (p2y - p1y) * t + Math.cos(k * 5.1) * 12;
+            ctx.fillStyle = k % 2 ? '#4a4f55' : '#6f6a3a'; ctx.beginPath(); ctx.ellipse(x, y, 14 + (k % 3) * 4, 8, k, 0, 7); ctx.fill();
+          }
+        }
+      } });
+      for (const [px, py] of [g.p1, g.p2]) {
+        list.push({ y: py + 2, f: () => {
+          this.G.shadow(px, py + 4, 36);
+          this.G.drawSprite('gate_pillar', px + sh, py + 26, 64, { fallback: '#777' });
+          const ok = hp > 0, lamp = !ok ? '#555' : open > 0.5 ? '#5dff6e' : '#ff4040';
+          const ctx = this.G.ctx;
+          if (ok) { ctx.globalAlpha = 0.35; ctx.fillStyle = lamp; ctx.beginPath(); ctx.arc(px + sh, py - 95, 14, 0, 7); ctx.fill(); ctx.globalAlpha = 1; }
+          ctx.fillStyle = lamp; ctx.beginPath(); ctx.arc(px + sh, py - 95, 7, 0, 7); ctx.fill();
+        } });
+      }
+      list.push({ y: g.y + 1, f: () => this.G.hpBar(g.x, g.y - 150, 110, hp / ((snap.gmax && snap.gmax[i]) || 1500), '#ffb347', 7) });
+    });
+    // bâtiment du labo
+    const [x0, y0, x1, y1] = m.labRect;
+    const showInterior = true; // labo toujours vu de l'intérieur (toit retiré)
+    // vu de l'intérieur, le mur sud (façade) devient semi-transparent pour ne pas cacher les joueurs
+    this.southFade = (this.southFade ?? 1) + ((localInside ? 0.4 : 1) - (this.southFade ?? 1)) * 0.2;
+    // boutique : dessinée indépendamment du labo (elle en est éloignée)
+    if (m.shopRect && inView((m.shopRect[0] + m.shopRect[2]) / 2, (m.shopRect[1] + m.shopRect[3]) / 2, 600)) {
+      const lp = this.localPos, inShop = lp && this.insideShop(lp.x, lp.y);
+      this.shopFade = (this.shopFade ?? 1) + ((inShop ? 0.4 : 1) - (this.shopFade ?? 1)) * 0.2;
+      for (const pc of this.shopPieces) list.push({ y: pc.b.y, f: () => this.drawShopPiece(pc) });
+      list.push({ y: m.shopRect[3] + 15, f: () => this.drawShopDoorSign() });
+      for (const [k, x, y, w] of m.shopInterior) list.push({ y, f: () => this.G.drawSprite(k, x, y + 14, w, { fallback: '#8a7' }) });
+      const [vx, vy] = m.vendor;
+      list.push({ y: vy, f: () => {
+        const im = this.G.IMG.class_engineer;
+        if (im) { const H = 100 * (m.charScale || 0.72), w = im.width * H / im.height; this.G.drawSprite('class_engineer', vx, vy + 8, w, { flip: true, filter: 'hue-rotate(120deg) saturate(.8)' }); }
+        this.G.label('Marchand Gérard', vx, vy - 74, '#ffe9a8', 13);
+        const near = lp && inShop && Math.hypot(lp.x - vx, lp.y - vy) < m.vendorR;
+        if (near) this.G.label('[E] Acheter des améliorations', vx, vy - 92 - Math.abs(Math.sin(now / 300)) * 3, '#7dff8a', 15);
+      } });
+    }
+    if (inView((x0 + x1) / 2, (y0 + y1) / 2, 600)) {
+      const white = ['#e9f1f2', 'rgba(0,40,40,.18)'], teal = ['#3fb3a8'];
+      for (const pc of this.labPieces) list.push({ y: pc.b.y, f: () => this.drawLabPiece(pc) });
+      const ppos = snap.p.map((q) => [q[1], q[2]]);
+      list.push({ y: y1 + 15, f: () => this.drawLabDoor(now, ppos) });
+      list.push({ y: y1 + 150, f: () => this.drawSignboard(x1 + 230, y1 + 150) });
+      if (showInterior) for (const [k, x, y, w] of m.interior) list.push({ y, f: () => { this.G.shadow(x, y + 6, w * 0.4, 12); this.G.drawSprite(k, x, y + 14, w, { fallback: '#8a7' }); } });
+      const chefFrame = IMGOK(this.G.IMG, 'chef_olivier_stir') && Math.floor(now / 600) % 2 ? 'chef_olivier_stir' : 'chef_olivier';
+      if (showInterior) list.push({ y: m.chef[1], f: () => {
+        // même hauteur que les personnages des joueurs (+10 % pour la toque)
+        const cim = this.G.IMG[chefFrame], CH = 100 * (m.charScale || 0.72) * 1.1;
+        if (cim) this.G.drawSprite(chefFrame, m.chef[0], m.chef[1] + 4, cim.width * CH / cim.height);
+        // vapeur
+        const ctx = this.G.ctx;
+        for (let i = 0; i < 3; i++) {
+          const t = ((now / 1400 + i / 3) % 1);
+          ctx.fillStyle = `rgba(255,255,255,${0.35 * (1 - t)})`;
+          ctx.beginPath(); ctx.arc(m.chef[0] + 18 + Math.sin(t * 6 + i) * 5, m.chef[1] - 26 - t * 40, 4 + t * 7, 0, 7); ctx.fill();
+        }
+        this.G.label('Chef Olivier', m.chef[0], m.chef[1] - 92, '#ffd34d', 13);
+        // bulle de dialogue
+        if (this.chefSay && now < this.chefSay.until) {
+          const txt = this.chefSay.text, a = Math.min(1, (this.chefSay.until - now) / 400);
+          ctx.save(); ctx.globalAlpha = a; ctx.font = '600 15px Fredoka, sans-serif';
+          const words = txt.split(' '), lines = []; let cur = '';
+          for (const w of words) { const t = cur ? cur + ' ' + w : w; if (ctx.measureText(t).width > 260) { lines.push(cur); cur = w; } else cur = t; }
+          lines.push(cur);
+          const bw = Math.max(...lines.map((l) => ctx.measureText(l).width)) + 24, bh = lines.length * 19 + 16;
+          const bx = m.chef[0] - bw / 2 + 40, by = m.chef[1] - 112 - bh;
+          ctx.fillStyle = '#fffdf3'; ctx.strokeStyle = '#3d2a17'; ctx.lineWidth = 3;
+          ctx.beginPath(); ctx.roundRect ? ctx.roundRect(bx, by, bw, bh, 12) : ctx.rect(bx, by, bw, bh); ctx.fill(); ctx.stroke();
+          ctx.beginPath(); ctx.moveTo(m.chef[0] + 10, by + bh - 2); ctx.lineTo(m.chef[0] + 4, by + bh + 16); ctx.lineTo(m.chef[0] + 28, by + bh - 2); ctx.closePath(); ctx.fill(); ctx.stroke();
+          ctx.fillStyle = '#2b1d10'; ctx.textAlign = 'left';
+          lines.forEach((l, i) => ctx.fillText(l, bx + 12, by + 24 + i * 19));
+          ctx.restore();
+        }
+      } });
+      // enseigne + vie du labo au-dessus du mur nord
+      list.push({ y: y0 - 1, f: () => {
+        const ctx = this.G.ctx;
+        ctx.fillStyle = '#16343a'; ctx.fillRect((x0 + x1) / 2 - 110, y0 - 120, 220, 30);
+        ctx.strokeStyle = '#3fb3a8'; ctx.lineWidth = 3; ctx.strokeRect((x0 + x1) / 2 - 110, y0 - 120, 220, 30);
+        this.G.label('BIONOLABS', (x0 + x1) / 2, y0 - 98, '#7fffe9', 18);
+        this.G.hpBar((x0 + x1) / 2, y0 - 140, 260, snap.lab / snap.labMax, '#7dff8a', 10);
+      } });
+    }
+  }
+}
+function IMGOK(IMG, n) { return !!IMG[n]; }

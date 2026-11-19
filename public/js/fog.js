@@ -1,0 +1,158 @@
+// Brouillard de guerre : vision en cône (vers la visée) + petit cercle autour de soi, bloquée par
+// la muraille, les murs du labo, les portes fermées et (vu d'en bas) les falaises. Vision partagée entre alliés.
+// Optimisations : polygones mis en cache tant que l'observateur ne bouge pas, voile calculé en basse
+// résolution puis agrandi (bords doux sans filtre de flou).
+let RAYS = 150;
+let FOG_SCALE = 0.25; // résolution du voile par rapport à l'écran (en pixels CSS)
+export function setFogQuality(q) { RAYS = q === 'basse' ? 90 : q === 'moyenne' ? 120 : 150; FOG_SCALE = q === 'basse' ? 0.17 : q === 'moyenne' ? 0.21 : 0.25; }
+export const HIGH_BONUS = 1.4; // portée de vue en hauteur
+export const CONE_RANGE = 980, NEAR_RANGE = 150, CONE_HALF = (58 * Math.PI) / 180;
+
+export class Fog {
+  constructor(map) {
+    this.canvas = document.createElement('canvas');
+    this.c = this.canvas.getContext('2d');
+    const mk = (a) => ({ ax: a[0], ay: a[1], bx: a[2], by: a[3], x0: Math.min(a[0], a[2]), x1: Math.max(a[0], a[2]), y0: Math.min(a[1], a[3]), y1: Math.max(a[1], a[3]) });
+    this.walls = map.wallSegs.map(mk).concat((map.labWallSegs || map.labSegs.slice(0, 5)).map((s) => ({ ...mk(s), room: map.labRect })),
+      (map.shopSegs || []).slice(0, 5).map((s) => ({ ...mk(s), room: map.shopRect })));
+    this.ridges = (map.ridgeSegs || []).map(mk);
+    this.cliffs = [];
+    for (const q of map.plateaus) {
+      if (q.kind === 'watch') continue;
+      const n = q.poly.length;
+      for (let k = 0; k < n; k++) {
+        if (k === q.ramp || k === (q.ramp + 1) % n) continue;
+        this.cliffs.push(mk([...q.poly[k], ...q.poly[(k + 1) % n]]));
+      }
+    }
+    this.gates = map.gates.map((g) => mk([...g.p1, ...g.p2]));
+    this.visionMul = 1; // amélioration « Longue-vue »
+    this.polys = [];
+    this.cache = new Map();
+    // directions des rayons précalculées
+    this.dirs = [];
+    this.cache = new Map();
+    this.buildDirs();
+  }
+
+  buildDirs() { this.nRays = RAYS; this.dirs = []; for (let i = 0; i < RAYS; i++) { const a = (i / RAYS) * Math.PI * 2; this.dirs.push([a, Math.cos(a), Math.sin(a)]); } this.cache.clear(); }
+
+  occluders(vx, vy, high, gateKey) {
+    const R = CONE_RANGE * HIGH_BONUS * this.visionMul + 40;
+    const out = [];
+    const near = (s) => !(s.x1 < vx - R || s.x0 > vx + R || s.y1 < vy - R || s.y0 > vy + R);
+    // en hauteur (tour de guet, falaise) on voit par-dessus les murs, les portes et les falaises ; les crêtes bloquent toujours
+    for (const s of this.ridges) if (near(s)) out.push(s);
+    if (!high) {
+      for (const s of this.walls) if (near(s)) out.push(s);
+      for (const s of this.cliffs) if (near(s)) out.push(s);
+      this.gates.forEach((g, i) => { if (gateKey[i] === '1' && near(g)) out.push(g); });
+    }
+    return out;
+  }
+
+  polygon(vx, vy, aim, cone, high, gateKey) {
+    const segs = this.occluders(vx, vy, high, gateKey);
+    const inRoom = (r) => vx > r[0] && vx < r[2] && vy > r[1] && vy < r[3];
+    if (this.nRays !== RAYS) this.buildDirs();
+    const pts = new Float32Array(RAYS * 2);
+    let minx = vx, maxx = vx, miny = vy, maxy = vy;
+    for (let i = 0; i < RAYS; i++) {
+      const [a, dx, dy] = this.dirs[i];
+      const hb = (high ? HIGH_BONUS : 1) * this.visionMul, CR = CONE_RANGE * hb, NR = NEAR_RANGE * (high ? 1.6 : 1);
+      let range = NR;
+      if (cone) {
+        const d = Math.abs(((a - aim + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
+        if (d < CONE_HALF) range = CR;
+        else if (d < CONE_HALF + 0.25) range = NR + (CR - NR) * (1 - (d - CONE_HALF) / 0.25);
+      }
+      let t = range, hit = false, hitSeg = null;
+      for (let k = 0; k < segs.length; k++) {
+        const s = segs[k];
+        const ex = s.bx - s.ax, ey = s.by - s.ay;
+        const den = dx * ey - dy * ex;
+        if (den > -1e-9 && den < 1e-9) continue;
+        const qx = s.ax - vx, qy = s.ay - vy;
+        const tt = (qx * ey - qy * ex) / den;
+        if (tt <= 0 || tt >= t) continue;
+        const u = (qx * dy - qy * dx) / den;
+        if (u >= 0 && u <= 1) { t = tt; hit = true; hitSeg = s; }
+      }
+      // on éclaire un peu au-delà de l'impact pour voir le mur lui-même (plus vers le haut : les murs sont dessinés en hauteur)
+      // vu de l'intérieur du labo : on éclaire tout juste l'épaisseur du mur (rien de l'extérieur)
+      if (hit) t = Math.min(range, hitSeg.room && inRoom(hitSeg.room) ? t + 12 + 80 * Math.max(0, -dy) : t + 26 + 64 * Math.max(0, -dy));
+      const px = vx + dx * t, py = vy + dy * t;
+      pts[i * 2] = px; pts[i * 2 + 1] = py;
+      if (px < minx) minx = px; if (px > maxx) maxx = px; if (py < miny) miny = py; if (py > maxy) maxy = py;
+    }
+    return { pts, bb: [minx, miny, maxx, maxy] };
+  }
+
+  // viewers : [{id, x, y, aim, cone, high}]
+  update(viewers, snap) {
+    const gopen = snap.gopen || [0, 0, 0], ghp = snap.gates;
+    const gateKey = ghp.map((h, i) => (h > 0 && gopen[i] < 0.5 ? '1' : '0')).join('');
+    const seen = new Set();
+    this.polys = viewers.map((v) => {
+      seen.add(v.id);
+      // le polygone n'est recalculé que si l'observateur a bougé / tourné, ou si une porte a changé d'état
+      const key = `${Math.round(v.x / 3)},${Math.round(v.y / 3)},${v.cone ? Math.round(v.aim / 0.03) : 'n'},${v.high ? 1 : 0},${gateKey},${this.visionMul}`;
+      let c = this.cache.get(v.id);
+      if (!c || c.key !== key) { c = { key, ...this.polygon(v.x, v.y, v.aim, v.cone, v.high, gateKey) }; this.cache.set(v.id, c); }
+      return { v, pts: c.pts, bb: c.bb };
+    });
+    for (const id of this.cache.keys()) if (!seen.has(id)) this.cache.delete(id);
+  }
+
+  visible(x, y) {
+    for (const { pts, bb } of this.polys) {
+      if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) continue;
+      let inside = false;
+      const n = pts.length;
+      for (let i = 0, j = n - 2; i < n; j = i, i += 2) {
+        const xi = pts[i], yi = pts[i + 1], xj = pts[j], yj = pts[j + 1];
+        if ((yi > y) !== (yj > y) && x < ((xj - xi) * (y - yi)) / (yj - yi) + xi) inside = !inside;
+      }
+      if (inside) return true;
+    }
+    return false;
+  }
+
+  // dessine le voile sur le canvas principal. vw/vh : taille écran en pixels CSS
+  draw(ctx, vw, vh, zoom, camX, camY, shakeX, shakeY) {
+    const c = this.c;
+    const W = Math.ceil(vw * FOG_SCALE), H = Math.ceil(vh * FOG_SCALE);
+    if (this.canvas.width !== W || this.canvas.height !== H) { this.canvas.width = W; this.canvas.height = H; }
+    c.setTransform(1, 0, 0, 1, 0, 0);
+    c.globalCompositeOperation = 'source-over';
+    c.clearRect(0, 0, W, H);
+    c.fillStyle = 'rgb(4,7,12)'; // brouillard totalement opaque
+    c.fillRect(0, 0, W, H);
+    c.globalCompositeOperation = 'destination-out';
+    const k = FOG_SCALE * zoom;
+    c.setTransform(k, 0, 0, k, FOG_SCALE * (vw / 2 + shakeX) - camX * k, FOG_SCALE * (vh / 2 + shakeY) - camY * k);
+    for (const { v, pts } of this.polys) {
+      const vr = CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul;
+      const g = c.createRadialGradient(v.x, v.y, 0, v.x, v.y, vr);
+      g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+      c.fillStyle = g;
+      // dégradé sur les bords : passages successifs de plus en plus resserrés autour de l'observateur
+      for (const [sc, al] of [[1, 0.35], [0.94, 0.35], [0.86, 1]]) {
+        c.globalAlpha = al;
+        c.beginPath();
+        c.moveTo(v.x + (pts[0] - v.x) * sc, v.y + (pts[1] - v.y) * sc);
+        for (let i = 2; i < pts.length; i += 2) c.lineTo(v.x + (pts[i] - v.x) * sc, v.y + (pts[i + 1] - v.y) * sc);
+        c.closePath();
+        c.fill();
+      }
+      c.globalAlpha = 1;
+    }
+    c.globalCompositeOperation = 'source-over';
+    ctx.save();
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = 'high';
+    ctx.drawImage(this.canvas, 0, 0, ctx.canvas.width, ctx.canvas.height);
+    ctx.restore();
+  }
+}

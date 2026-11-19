@@ -1,0 +1,20 @@
+Pitch : 
+
+Tower defence 2D (éventuellement isometrique), web app, on arrive sur un menu où on entre son pseudo et on choisi un type de classe (Gunner, Un tank (tu trouvera un nom), un soin, et essaye de pense à 2 autres classes).
+
+On a un terrain aléatoire. Des larves de zebrafish essayent de venir depuis une mer vers notre laboratoire Bionolabs. entre la mer et le bionolab il y a plusieurs portes à défendre.
+
+Au début, les personnage sont niveau 1 et la menace des larves est niveau 1 aussi. Au fil du temps la menace augmente en tuant des larves. Mais surtout, au delà des portes qui défendent le bionolab, il y a un long chmin jusqu'à la mer, et à différent moment, il y a ds tours de défence des zebras. Si on les détruit, ça fait augmenter fortement la menace.
+Plus la menace est grande, plus il y a de larves. Au début les larves sont 1dpf, lente et pas trés fortes, puis elles progressent et au bout d'un moment elles ont des mutations qui leur permet de tirer à distance voir en artillerie ou d'être beaucoup plus fortement
+
+Lo'bjectif est donc pour les joueur (oui 'est un jeu multi) e progresser en tuant larves et tours, pour finalement tuer le boss larva dans la mer qui génére les larves.
+
+Les larves quant à elles (non jouable) essayent de détruire le bionolab
+
+LE joueur gagne en expérience au fur et à mesure qu'il tue des larves (exp partagé avec les joueurs proches) et pour chaque classe on a un arbre de talents déverouillable avec cet exp.
+
+Niveau gameplay, zqsd pour avancer, clics pour action et éventuellement 1, 2, 3, 4 etc pour des action/selections speciales
+
+La vie est difficile à récup, d'ou la classe de soins, mais en rentrant au labo, on peut se restaurer chez le chef olivier pour reprendre de la vie
+
+===========================================================================
