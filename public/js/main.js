@@ -19,12 +19,25 @@ const CLASS_INFO = {
   bioreactor: { name: 'Bioréacteur', role: 'Tank à surchauffe', desc: 'Encaisser et frapper fait monter sa jauge de pression : au-delà de 70 % il frappe plus fort, à 100 % il surchauffe. La Purge libère toute la pression en une onde dévastatrice — à déclencher au bon moment.' },
   pyro: { name: 'Pyrotechnicien', role: 'Explosifs & feu', desc: 'Lance-flammes à carburant, cocktails Molotov qui laissent une nappe de feu (même sur le chemin), barils de fluide et feux d\'artifice. Le feu se propage dans l\'herbe… et ne fait pas de différence entre amis et ennemis.' },
   alchemist: { name: 'Alchimiste', role: 'Combos chimiques', desc: 'Lance des fioles rouges, bleues ou vertes (clic droit pour changer). Deux couleurs qui se touchent réagissent : vapeur explosive, gel collant, nuage acide… et les trois ensemble, une réaction en chaîne.' },
-  geneticist: { name: 'Généticien', role: 'Marionnettiste', desc: 'Sa seringue reprogramme les larves affaiblies (< 30 % PV) qui combattent alors pour vous. Marque les cibles, fait muter vos larves en brutes, les clone et attire l\'essaim avec des phéromones.' },
+  geneticist: { name: 'Généticien', role: 'Marionnettiste', desc: 'Son marqueur (clic droit) rend une larve vulnérable : si elle meurt dans les 8 s, elle se relève dans votre camp et combat pour vous jusqu\'à sa mort. Il fait muter ses larves en brutes, les clone et attire l\'essaim avec des phéromones.' },
   pharma: { name: 'Pharmacologue', role: 'Soutien à distance', desc: 'Tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant (clic droit pour changer). Deux produits = cocktail, trois = overdose ! Antidote, nuage de dispersion et sérum expérimental.' },
   manager: { name: 'Gérant de laboratoire', role: 'Commandement (unique)', desc: 'Un seul joueur peut le prendre. Assis à son bureau (E), il passe en vue stratégique : il produit des soldats (points de recherche), les sélectionne et leur donne des ordres. Ses talents débloquent de nouveaux types de soldats et augmentent leur nombre.' },
   radio: { name: 'Radiologue', role: 'Émetteurs tactiques', desc: 'Pose jusqu\'à 3 émetteurs qui amplifient les dégâts, protègent les alliés ou brouillent les larves et les tours. Trois émetteurs en triangle doublent l\'effet à l\'intérieur. Surcharge pour un pic de puissance.' },
 };
 const PCOLORS = ['#ffd34d', '#4dd2ff', '#ff7ad9', '#7dff8a', '#ff9a4d', '#b78bff', '#ff5d5d', '#4dffd2'];
+// détails affichés sous la description dans le menu Tab
+const CLASS_EXTRA = {
+  alchemist: `<span class="tal-extra">
+<span><b style="color:#ff5d4d">● Rouge</b> : flaque brûlante, dégâts continus</span>
+<span><b style="color:#4d9bff">● Bleue</b> : flaque gluante, ralentit de 30 %</span>
+<span><b style="color:#5dd65d">● Verte</b> : flaque acide, +25 % de dégâts subis et légers dégâts</span>
+<span></span>
+<span><b style="color:#ff9a4d">Rouge + Bleue</b> : vapeur explosive, gros dégâts de zone et repousse les larves</span>
+<span><b style="color:#7fd6c8">Bleue + Verte</b> : gel collant, étourdit 1,5 s puis ralentit de 60 % pendant 6 s</span>
+<span><b style="color:#c8e04d">Rouge + Verte</b> : nuage acide, +25 % de dégâts subis et dégâts continus pendant 6 s</span>
+<span><b style="color:#d9a8ff">Les trois</b> : réaction en chaîne, énormes dégâts dans une grande zone et étourdit 1 s</span>
+</span>`,
+};
 const LSIZE = { larva_1dpf: 48, larva_3dpf: 56, larva_5dpf: 62, mutant_spitter: 66, mutant_brute: 110, mutant_artillery: 86 };
 
 // ------------------------------------------------------------------ assets
@@ -86,7 +99,7 @@ function buildMenu() {
 function renderMenuTeam() {
   const ps = (S.menuPlayers || []).filter((p) => p.id !== S.you);
   const html = `<h3>👥 Dans l'équipe (${ps.length})</h3>` + (S.menuPhase === 'play' ? '<div class="empty" style="margin-bottom:8px">Partie en cours</div>' : '') +
-    (ps.length ? ps.map((p) => `<div class="mt"><img src="assets/img/class_${p.cls}.png" alt="" onerror="this.style.visibility='hidden'"><div><b>${esc(p.name)}</b><br><small>${CLASS_INFO[p.cls]?.name || p.cls}</small></div></div>`).join('')
+    (ps.length ? ps.map((p) => `<div class="mt"><img src="assets/img/class_${p.cls}.png" alt="" onerror="this.style.visibility='hidden'"><div><b>${esc(p.name)}</b><br><small>${CLASS_INFO[p.cls]?.name || p.cls}${p.off ? ' · déconnecté' : ''}</small></div></div>`).join('')
       : '<div class="empty">Personne pour l’instant : vous serez le premier !</div>');
   if ($('menuTeam').innerHTML !== html) $('menuTeam').innerHTML = html;
 }
@@ -135,11 +148,15 @@ $('escChar').onclick = () => {
   if (!confirm('Changer de personnage ? Vous recommencerez au niveau 1 avec la classe de votre choix.')) return;
   toggleEsc(false);
   send({ t: 'leave' });
-  S.you = null; S.map = null; S.pred = null; S.snaps = [];
-  toggleTalents(false); if (S.shopOpen) toggleShop(false);
+  try { localStorage.removeItem('bd_token'); } catch (err) { }
+  backToMenu();
+};
+function backToMenu() {
+  S.you = null; S.map = null; S.pred = null; S.snaps = []; S.rts = null; $('rts').classList.add('hidden');
+  toggleTalents(false); if (S.shopOpen) toggleShop(false); if (S.escOpen) toggleEsc(false);
   $('hud').classList.add('hidden'); $('lobby').classList.add('hidden'); $('end').classList.add('hidden');
   $('menu').classList.remove('hidden');
-};
+}
 // ---- menu Échap : qualité graphique, changer de personnage, cheats (admin)
 function toggleEsc(v = !S.escOpen) {
   S.escOpen = v;
@@ -153,6 +170,7 @@ function renderEsc() {
   const ch = (S.me && S.me.ch) || {};
   for (const b of document.querySelectorAll('#cheatPanel [data-c]')) b.classList.toggle('on', !!ch[b.dataset.c]);
   for (const b of $('cheatSpd').children) b.classList.toggle('on', Number(b.dataset.s) === (ch.spd || 1));
+  $('cheatTh').textContent = S.lastSnap ? S.lastSnap.th[0] : '?';
 }
 $('escBtn').onclick = () => toggleEsc(true);
 $('escResume').onclick = () => toggleEsc(false);
@@ -167,6 +185,7 @@ $('cheatPanel').addEventListener('click', (e) => {
   const d = e.target.dataset || {}, ch = (S.me && S.me.ch) || {};
   if (d.c) send({ t: 'cheat', k: d.c, v: !ch[d.c] });
   else if (d.s) send({ t: 'cheat', k: 'spd', v: Number(d.s) });
+  else if (d.th) { const cur = S.lastSnap ? S.lastSnap.th[0] : 1; send({ t: 'cheat', k: 'threat', v: Math.max(1, Math.min(30, cur + Number(d.th))) }); }
   else return;
   sfx.play('ui');
 });
@@ -194,11 +213,17 @@ function send(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o
 function onMsg(m) {
   switch (m.t) {
     case 'hello':
+      if (S.you) backToMenu(); // personnage repris depuis un autre onglet
       S.menuPlayers = m.players; S.menuPhase = m.phase; buildMenu();
+      { // reprise automatique du personnage après un rafraîchissement / une coupure
+        let tok = null; try { tok = localStorage.getItem('bd_token'); } catch (err) { }
+        if (tok && !S.resumeTried && !new URLSearchParams(location.search).get('auto')) { S.resumeTried = true; send({ t: 'resume', token: tok }); }
+      }
       $('online').textContent = m.players.length ? `En ligne : ${m.players.map((p) => p.name).join(', ')} (${m.phase === 'play' ? 'partie en cours' : 'en préparation'})` : 'Aucun joueur connecté pour l\'instant';
       break;
     case 'init':
-      S.you = m.you; S.admin = !!m.admin; S.map = m.map; S.classes = m.classes; S.kinds = m.kinds; S.shopItems = m.shop; S.unitDefs = m.units || [];
+      S.you = m.you; S.admin = !!m.admin; S.map = m.map;
+      try { if (m.token) localStorage.setItem('bd_token', m.token); } catch (err) { } S.classes = m.classes; S.kinds = m.kinds; S.shopItems = m.shop; S.unitDefs = m.units || [];
       S.snaps = []; S.projs.clear(); S.lobs = []; S.fx = []; S.decals = []; S.pred = null;
       prepareMap();
       $('menu').classList.add('hidden');
@@ -224,6 +249,7 @@ function onMsg(m) {
     case 'pp': NET.rtt = NET.rtt ? NET.rtt * 0.7 + (performance.now() - m.c) * 0.3 : performance.now() - m.c; break;
     case 'chat': addChat(`<b style="color:${playerColorByName(m.name)}">${esc(m.name)}</b> : ${esc(m.m)}`); sfx.play('ui'); break;
     case 'end': showEnd(m); break;
+    case 'resume_fail': try { localStorage.removeItem('bd_token'); } catch (err) { } break;
   }
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -238,7 +264,7 @@ function setPhase(ph) {
 }
 function renderLobby() {
   const el = $('lobbyList');
-  el.innerHTML = Object.values(S.roster).map((p) => `<div class="lp"><img src="assets/img/class_${p.cls}.png"><div><b style="color:${playerColor(p.id)}">${esc(p.name)}</b><br><small>${CLASS_INFO[p.cls].name}</small></div></div>`).join('');
+  el.innerHTML = Object.values(S.roster).map((p) => `<div class="lp"><img src="assets/img/class_${p.cls}.png"><div><b style="color:${playerColor(p.id)}">${esc(p.name)}</b><br><small>${CLASS_INFO[p.cls].name}${p.off ? ' · déconnecté' : ''}</small></div></div>`).join('');
   renderParty();
 }
 
@@ -522,7 +548,7 @@ function updateMeHud() {
       alchemist: () => `Fiole : <b style="color:${['#ff5d4d', '#4d9bff', '#5dd65d'][v]}">${['ROUGE', 'BLEUE', 'VERTE'][v]}</b> (clic droit pour changer)`,
       pharma: () => `Produit : <b style="color:${['#ff6b6b', '#5aa0ff', '#7dff8a'][v]}">${['Adrénaline', 'Stéroïde', 'Anesthésiant'][v]}</b> (clic droit pour changer)`,
       radio: () => `Mode des émetteurs : <b style="color:${['#ff6b6b', '#5aa0ff', '#e6e678'][v]}">${['Amplification', 'Bouclier', 'Brouillage'][v]}</b>`,
-      geneticist: () => `Seringue : convertit les larves sous 30 % de vie`,
+      geneticist: () => `Larves converties : <b style="color:#7dff8a">${(m.conv || [0, 3])[0]} / ${(m.conv || [0, 3])[1]}</b> · une larve marquée (clic droit) qui meurt dans les 8 s rejoint votre camp`,
     }[cls];
     sp.classList.toggle('hidden', !TXT);
     if (TXT) sp.innerHTML = TXT();
@@ -549,11 +575,12 @@ function renderTalents() {
   if (!cls || !S.me) return;
   const tree = S.classes[cls].talents;
   const lvl = S.lastSnap?.pm.get(S.you)?.[7] || 1;
-  $('talPts').textContent = `— ${S.me.pts} point${S.me.pts > 1 ? 's' : ''} disponible${S.me.pts > 1 ? 's' : ''}`;
+  { const ci = CLASS_INFO[cls]; const dh = (ci ? `<b>${esc(ci.role)}</b> · ${esc(ci.desc)}` : '') + (CLASS_EXTRA[cls] || ''); const td = $('talDesc'); if (td.dataset.cls !== cls) { td.dataset.cls = cls; td.innerHTML = dh; } }
+  $('talPts').innerHTML = `— <b class="tcls">${esc(CLASS_INFO[cls]?.name || cls)}</b> — ${S.me.pts} point${S.me.pts > 1 ? 's' : ''} disponible${S.me.pts > 1 ? 's' : ''}`;
   // arbre : un talent n'est affiché que s'il n'a pas de parent ou si son parent est débloqué
   const owned = (id) => (S.me.tal[id] || 0) > 0;
   const shown = tree.filter((t) => !t.req || owned(t.req));
-  const CW = 168, RH = 118, X0 = 24, Y0 = 46;
+  const CW = 168, RH = 118, X0 = 24, Y0 = 46 + 150; // la bande du haut montre les sorts de base
   const pos = (t) => [X0 + t.col * CW, Y0 + t.row * RH];
   let svg = '';
   for (const t of shown) if (t.req) {
@@ -567,8 +594,12 @@ function renderTalents() {
     const [x, y] = pos(t);
     svg += `<path class="stub" d="M${x + 70},${y + 86} L${x + 70},${y + 112}"/><circle class="stubdot" cx="${x + 70}" cy="${y + 117}" r="3"/>`;
   }
-  const heads = [['Techniques', 0, 3], ['Puissance', 3, 1], ['Endurance', 4, 1]]
-    .map(([n, c, w]) => `<div class="thead" style="left:${X0 + c * CW}px;width:${w * CW - 28}px">${n}</div>`).join('');
+  const heads = [['Techniques', 0, 3], ['Puissance', 3, 1], ['Endurance', 4, 1], ['Cadence & vue', 5, 1]]
+    .map(([n, c, w]) => `<div class="thead" style="top:${Y0 - 42}px;left:${X0 + c * CW}px;width:${w * CW - 28}px">${n}</div>`).join('');
+  const cdef = S.classes[cls], base = cdef.base || ['', ''];
+  const baseHtml = `<div class="thead" style="top:4px;left:${X0}px;width:${6 * CW - 28}px">Sorts de base (acquis)</div>` +
+    [[`class_${cls}`, cdef.abil[0], '🖱 Clic gauche', base[0]], [cdef.rmbIcon, cdef.abil[1], '🖱 Clic droit', base[1]]].map(([ic, nm, key, d], i) =>
+      `<div class="tbase" style="left:${X0 + i * 3 * CW}px;width:${3 * CW - 28}px"><img src="assets/img/${ic}.png"><div><div class="tn">${esc(nm)} <small>${key}</small></div><div class="tbd">${esc(d)}</div></div></div>`).join('');
   const nodes = shown.map((t) => {
     const r = S.me.tal[t.id] || 0;
     const lvlOk = lvl >= (t.lvl || 1);
@@ -578,7 +609,7 @@ function renderTalents() {
     const pips = Array.from({ length: t.max }, (_, k) => `<i class="${k < r ? 'f' : ''}"></i>`).join('');
     return `<div class="tal tnode ${cl}" data-id="${t.id}" style="left:${x}px;top:${y}px"><img src="assets/img/${t.icon || 'class_' + cls}.png"><div class="tn">${esc(t.name)}</div><div class="pips">${pips}</div>${!lvlOk ? `<div class="tlvl">Niv ${t.lvl}</div>` : ''}<div class="tdesc">${esc(t.desc)}${!lvlOk ? ' · niveau ' + t.lvl + ' requis' : ''}</div></div>`;
   }).join('');
-  const html = `<svg class="tlinks" width="${X0 * 2 + 5 * CW}" height="${Y0 + 4 * RH + 20}">${svg}</svg>${heads}${nodes}`;
+  const html = `<svg class="tlinks" width="${X0 * 2 + 6 * CW}" height="${Y0 + 4 * RH + 20}">${svg}</svg>${baseHtml}${heads}${nodes}`;
   if (html !== S.talHtml) { S.talHtml = html; $('talGrid').innerHTML = html; }
 }
 function nearVendor() {
@@ -690,8 +721,37 @@ function rtsKey(e) {
   if (e.code === 'KeyT') { send({ t: 'rts_order', ids: [...S.rts.sel], x: 0, y: 0, mode: 'hold' }); announce('Position tenue', '#7dff8a'); } // T : tenir (S sert à la caméra)
   if (e.code === 'Space') { for (const u of myUnits()) S.rts.sel.add(u[0]); renderRts(); e.preventDefault(); }
   if (e.code === 'KeyH') { S.rts.cam.x = S.map.lab[0]; S.rts.cam.y = S.map.lab[1]; }
-  const n = ['Digit1', 'Digit2', 'Digit3', 'Digit4'].indexOf(e.code);
-  if (n >= 0 && S.unitDefs?.[n]) send({ t: 'rts_prod', u: S.unitDefs[n].id });
+  // groupes : Ctrl + chiffre = mémoriser la sélection ; chiffre = sélectionner le groupe (deux fois = centrer la caméra)
+  // production : Maj + 1-4
+  const g = /^(Digit|Numpad)([0-9])$/.exec(e.code);
+  if (!g) return;
+  const k = Number(g[2]);
+  if (e.shiftKey) { const n = k - 1; if (n >= 0 && S.unitDefs?.[n]) send({ t: 'rts_prod', u: S.unitDefs[n].id }); e.preventDefault(); return; }
+  S.groups = S.groups || {};
+  if (e.ctrlKey || e.metaKey) {
+    e.preventDefault();
+    S.groups[k] = [...S.rts.sel];
+    announce(S.groups[k].length ? `Groupe ${k} : ${S.groups[k].length} soldat${S.groups[k].length > 1 ? 's' : ''}` : `Groupe ${k} vidé`, '#7dff8a');
+    renderRts();
+    return;
+  }
+  const alive = new Set(myUnits().map((u) => u[0]));
+  const ids = (S.groups[k] || []).filter((id) => alive.has(id));
+  if (!ids.length) return;
+  S.groups[k] = ids;
+  S.rts.sel = new Set(ids);
+  const now = performance.now();
+  if (S.lastGroupKey === k && now - S.lastGroupT < 400) { // double appui : la caméra va sur le groupe
+    const us = myUnits().filter((u) => S.rts.sel.has(u[0]));
+    S.rts.cam.x = us.reduce((a, u) => a + u[2], 0) / us.length; S.rts.cam.y = us.reduce((a, u) => a + u[3], 0) / us.length;
+  }
+  S.lastGroupKey = k; S.lastGroupT = now;
+  renderRts();
+}
+function rtsGroupsHtml() {
+  const alive = new Set(myUnits().map((u) => u[0]));
+  const gs = Object.entries(S.groups || {}).map(([k, ids]) => [k, ids.filter((id) => alive.has(id)).length]).filter(([, n]) => n > 0);
+  return gs.length ? ' · groupes ' + gs.map(([k, n]) => `<b class="grp">${k}</b>×${n}`).join(' ') : '';
 }
 function renderRts() {
   if (!S.rts || !S.unitDefs) return;
@@ -699,13 +759,13 @@ function renderRts() {
   const q = me.q || [];
   const cur = q.length ? S.unitDefs.find((d) => d.id === q[0]) : null;
   const prog = cur ? Math.max(0, Math.min(1, 1 - (me.qt || 0) / cur.time)) : 0;
-  const html = `<div class="rts-head"><b>👔 Vue stratégique</b> · soldats ${me.nu ?? 0}/${me.cap ?? 6} · gardes ${(S.lastSnap?.un || []).filter((u) => u[6] === null).length} · sélection ${S.rts.sel.size} · 🧪 ${cr}</div>
+  const html = `<div class="rts-head"><b>👔 Vue stratégique</b> · soldats ${me.nu ?? 0}/${me.cap ?? 6} · gardes ${(S.lastSnap?.un || []).filter((u) => u[6] === null).length} · sélection ${S.rts.sel.size} · 🧪 ${cr}${rtsGroupsHtml()}</div>
     <div class="rts-prod">${S.unitDefs.map((d, i) => {
       const locked = d.unlock && !tal[d.unlock];
-      return `<button data-u="${d.id}" ${locked || cr < d.cost ? 'disabled' : ''} title="${esc(d.name)}"><span class="k">${i + 1}</span><img src="assets/img/${d.icon}.png" onerror="this.style.visibility='hidden'"><b>${esc(d.name)}</b><small>${locked ? '🔒 talent requis' : `${d.cost} 🧪 · ${d.time} s`}</small></button>`;
+      return `<button data-u="${d.id}" ${locked || cr < d.cost ? 'disabled' : ''} title="${esc(d.name)}"><span class="k">⇧${i + 1}</span><img src="assets/img/${d.icon}.png" onerror="this.style.visibility='hidden'"><b>${esc(d.name)}</b><small>${locked ? '🔒 talent requis' : `${d.cost} 🧪 · ${d.time} s`}</small></button>`;
     }).join('')}</div>
     <div class="rts-queue">${q.length ? `Production : <b>${esc(cur.name)}</b> <span class="bar"><i style="width:${prog * 100}%"></i></span> ${q.length > 1 ? '+' + (q.length - 1) + ' en file' : ''}` : 'Aucune production en cours'}</div>
-    <div class="rts-help">Clic gauche / cadre : sélection · Clic droit : ordre (Maj : déplacement sans combattre) · sans sélection : point de ralliement · T : tenir · Espace : tout sélectionner · H : base · ZQSD / bords : caméra · E : se lever</div>`;
+    <div class="rts-help">Clic gauche / cadre : sélection · Clic droit : ordre (Maj : déplacement sans combattre) · sans sélection : point de ralliement · T : tenir · Espace : tout sélectionner · Ctrl+chiffre : créer un groupe, chiffre : le sélectionner (2× : y aller) · Maj+1-4 : produire · H : base · ZQSD / bords : caméra · E : se lever</div>`;
   if (html !== S.rtsHtml) { S.rtsHtml = html; $('rts').innerHTML = html; }
 }
 $('rts').addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-u]'); if (b && !b.disabled) { send({ t: 'rts_prod', u: b.dataset.u }); sfx.play('ui'); } e.stopPropagation(); });
@@ -739,7 +799,7 @@ addEventListener('keydown', (e) => {
   if (KEYMAP[e.code]) { S.keys |= KEYMAP[e.code]; e.preventDefault(); }
   if (e.repeat) return;
   const wm = screenToWorld(S.mouse.x, S.mouse.y);
-  if (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Numpad1' || e.code === 'Numpad2' || e.code === 'Numpad3') {
+  if (!S.rts && (e.code === 'Digit1' || e.code === 'Digit2' || e.code === 'Digit3' || e.code === 'Numpad1' || e.code === 'Numpad2' || e.code === 'Numpad3')) {
     send({ t: 'ab', s: 1 + Number(e.code.slice(-1)), mx: wm.x, my: wm.y });
   }
   if (e.code === 'Tab') { e.preventDefault(); toggleTalents(); }
@@ -1071,7 +1131,7 @@ function render(now) {
         const l = Math.hypot(mvx, mvy), dt = Math.min(0.05, (now - (S.lastFrame || now)) / 1000);
         S.pred.x = Math.max(20, Math.min(m.w - 20, S.pred.x + mvx / l * S.pred.spd * dt));
         S.pred.y = Math.max(20, Math.min(m.h - 20, S.pred.y + mvy / l * S.pred.spd * dt));
-        [S.pred.x, S.pred.y] = W.push(S.pred.x, S.pred.y, 17);
+        if (!(S.me && S.me.ch && S.me.ch.fly)) [S.pred.x, S.pred.y] = W.push(S.pred.x, S.pred.y, 17);
       }
     }
     if (S.rts) { S.cam.x = S.rts.cam.x; S.cam.y = S.rts.cam.y; } else { S.cam.x = S.pred.x; S.cam.y = S.pred.y - 20; }
@@ -1089,12 +1149,12 @@ function render(now) {
     const pa = a.pm.get(p[0]) || p;
     let vx = lerp(pa[1], p[1], t), vy = lerp(pa[2], p[2], t), aim = lerpAng(pa[5], p[5], t);
     if (p[0] === S.you && S.pred) { vx = S.pred.x; vy = S.pred.y; const wm = screenToWorld(S.mouse.x, S.mouse.y); aim = Math.atan2(wm.y - vy, wm.x - vx); }
-    viewers.push({ id: p[0], x: vx, y: vy, aim, cone: p[6] === 0, high: !!(p[8] & 16) });
+    viewers.push({ id: p[0], x: vx, y: vy, aim, cone: p[6] === 0, high: !!(p[8] & 16), mul: p[0] === S.you ? sightMul() : 1 });
   }
   for (const u of b.un || []) viewers.push({ id: 'u' + u[0], x: u[2], y: u[3], aim: 0, cone: false, high: !!u[7], rad: u[7] ? 620 : 420 });
   // vue stratégique du gérant : on voit aussi autour de toutes nos installations (labo, boutique, murailles, portes, tours de guet)
   if (S.rts) for (const v of rtsStaticViewers(m)) viewers.push(v);
-  S.fog.visionMul = 1 + 0.15 * ((b.up && b.up.vision) || 0);
+  S.fog.visionMul = teamVision();
   S.fog.off = !!(S.me && S.me.ch && S.me.ch.fog);
   if (!S.fog.off) S.fog.update(viewers, b);
   W.localPos = S.pred;
@@ -1449,6 +1509,11 @@ function drawLarva(l, x, y, ang, now) {
   drawFish(kind, x, y, sz * sq, ang, A.ph, frozen || QUAL === 'basse' ? 0 : sz * 0.09, filter, 1, QUAL === 'haute' ? 7 : QUAL === 'moyenne' ? 4 : 1);
   if (frozen) { ctx.strokeStyle = 'rgba(200,245,255,.8)'; ctx.lineWidth = 2; ctx.strokeRect(x - sz * 0.45, y - sz * 0.3, sz * 0.9, sz * 0.6); }
   if (l[6] & 8) { ctx.strokeStyle = '#7dff8a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y + sz * 0.15, sz * 0.5, sz * 0.2, 0, 0, 7); ctx.stroke(); label('allié', x, y - sz * 0.62, '#7dff8a', 11); }
+  if (l[6] & 32) { // piquée par la seringue : sera convertie si elle meurt
+    ctx.strokeStyle = '#7dff8a'; ctx.lineWidth = 3; ctx.setLineDash([7, 5]); ctx.lineDashOffset = -now / 40;
+    ctx.beginPath(); ctx.arc(x, y, sz * 0.62, 0, 7); ctx.stroke(); ctx.setLineDash([]); ctx.lineDashOffset = 0;
+    ctx.fillStyle = '#7dff8a'; ctx.font = '700 16px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🧬', x, y - sz * 0.62);
+  }
   if (l[6] & 16) { ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(x, y, sz * 0.55, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
   if (l[6] & 4) label('!', x, y - sz * 0.5 - Math.abs(Math.sin(now / 150)) * 4, '#ff5d5d', 16);
   // lueur des mutants
@@ -1849,6 +1914,47 @@ function drawMinimap(b, now) {
   mctx.fillText('N', R, 12 * DPR); mctx.fillText('Mer ▸', P - 22 * DPR, R + 4 * DPR);
 }
 
+// ---- curseur très visible (couleurs changeantes) et chevron autour du joueur dans la direction visée
+function drawAimUI(now) {
+  const hidden = S.escOpen || S.talentsOpen || S.shopOpen || !$('end').classList.contains('hidden');
+  cv.style.cursor = hidden ? 'default' : 'none';
+  if (hidden) return;
+  const hue = (now / 7) % 360, col = `hsl(${hue},100%,60%)`, col2 = `hsl(${(hue + 120) % 360},100%,62%)`;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+  // chevron double autour du joueur (pas en vue stratégique ni à terre)
+  const meP = S.lastSnap?.pm.get(S.you);
+  if (!S.rts && S.pred && meP && meP[6] === 0) {
+    const wm = screenToWorld(S.mouse.x, S.mouse.y), cy = S.pred.y - 30;
+    const a = Math.atan2(wm.y - cy, wm.x - S.pred.x);
+    const px = (S.pred.x - S.cam.x) * ZOOM + VW / 2, py = (cy - S.cam.y) * ZOOM + VH / 2;
+    const R = Math.max(34, 62 * ZOOM), sz = Math.max(9, 14 * ZOOM);
+    ctx.save(); ctx.translate(px, py); ctx.rotate(a);
+    for (const [off, c, al] of [[R, col, 1], [R + sz * 0.95, col2, 0.75]]) {
+      ctx.globalAlpha = al;
+      ctx.beginPath(); ctx.moveTo(off - sz * 0.7, -sz); ctx.lineTo(off + sz * 0.3, 0); ctx.lineTo(off - sz * 0.7, sz);
+      ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.lineWidth = 8; ctx.stroke();
+      ctx.strokeStyle = c; ctx.lineWidth = 4.5; ctx.stroke();
+    }
+    ctx.restore(); ctx.globalAlpha = 1;
+  }
+  // curseur : anneau + 4 traits + point central, contour sombre pour rester lisible partout
+  const x = S.mouse.x, y = S.mouse.y, r = 15 + Math.sin(now / 160) * 1.5;
+  for (const [w, c] of [[8, 'rgba(0,0,0,.8)'], [4, col]]) {
+    ctx.strokeStyle = c; ctx.lineWidth = w;
+    ctx.beginPath(); ctx.arc(x, y, r, 0, 7); ctx.stroke();
+    ctx.beginPath();
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) { ctx.moveTo(x + dx * (r - 6), y + dy * (r - 6)); ctx.lineTo(x + dx * (r + 9), y + dy * (r + 9)); }
+    ctx.stroke();
+  }
+  ctx.fillStyle = 'rgba(0,0,0,.8)'; ctx.beginPath(); ctx.arc(x, y, 4.5, 0, 7); ctx.fill();
+  ctx.fillStyle = col2; ctx.beginPath(); ctx.arc(x, y, 2.8, 0, 7); ctx.fill();
+}
+
+// portée de vue : amélioration d'équipe « Longue-vue » (boutique) et talent personnel « Œil de lynx »
+function teamVision() { const up = S.lastSnap && S.lastSnap.up; return 1 + 0.15 * ((up && up.vision) || 0); }
+function sightMul() { return 1 + 0.12 * ((S.me && S.me.tal && S.me.tal.sight) || 0); }
+
 // ------------------------------------------------------------------ boucle
 let lastRenderT = -1e9, perfAvg = 16, perfShow = false;
 
@@ -1879,7 +1985,8 @@ function frame(ts) {
     if (seated && !S.rts) { S.rts = { cam: { x: S.pred ? S.pred.x : 0, y: S.pred ? S.pred.y : 0 }, zoom: RTS_ZMIN, sel: new Set(), drag: null }; $('rts').classList.remove('hidden'); renderRts(); }
     if (!seated && S.rts) { S.rts = null; $('rts').classList.add('hidden'); }
     if (S.rts) rtsPan(now);
-    ZOOM = S.rts ? BASEZOOM * DEFAULT_ZOOM * S.rts.zoom : BASEZOOM * (S.userZoom || 1) * S.zoomMul;
+    S.viewMul = (S.viewMul || 1) + (teamVision() * sightMul() - (S.viewMul || 1)) * 0.05;
+    ZOOM = S.rts ? BASEZOOM * DEFAULT_ZOOM * S.rts.zoom : BASEZOOM * (S.userZoom || 1) * S.zoomMul / S.viewMul;
     if (S.pred && S.lastSnap) {
       const x = S.pred.x, y = S.pred.y, m = S.map;
       const sea = Math.max(0, Math.min(1, (x - (m.shoreX - 1700)) / 1500));
@@ -1891,6 +1998,7 @@ function frame(ts) {
       sfx.setMix({ ambient: 0.35 * sea, amb_land: 0, amb_lab: 0.35 * lab, music_explore: 0.22 * (1 - S.combat), music_combat: 0.26 * S.combat });
     }
     const r0 = performance.now(); render(now); S.renderMs = (S.renderMs || 0) * 0.9 + (performance.now() - r0) * 0.1;
+    drawAimUI(now);
   } else {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.fillStyle = '#0d1b22'; ctx.fillRect(0, 0, cv.width, cv.height);

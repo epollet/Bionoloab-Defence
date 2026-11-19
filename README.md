@@ -8,6 +8,7 @@ Tower defense coopératif en vue de dessus, jouable dans le navigateur sur le r�
 2. Le serveur affiche les adresses, par ex. `http://192.168.1.214:8080`.
 3. Chaque joueur ouvre cette adresse, entre son pseudo, choisit sa classe (la liste de droite montre qui est déjà dans l'équipe et avec quelle classe), puis « Lancer la partie ».
    On peut rejoindre une partie en cours (niveau de rattrapage automatique).
+   Si on recharge la page ou qu'on perd la connexion, on retrouve automatiquement son personnage, là où il était, tant que la partie est en cours. Le personnage reste en jeu pendant l'absence. S'il n'y a plus aucun joueur connecté pendant 2 minutes, la partie repart de zéro.
 
 Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : cocher **réseaux privés**, sinon les autres PC ne pourront pas se connecter.
 
@@ -35,7 +36,7 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 - Une larve près d'une porte encore debout s'attaque d'abord à la porte plutôt qu'aux joueurs, gardes ou tourelles qui sont derrière. Les crachats et les zones des tirs ennemis endommagent aussi les portes et le labo.
 - Tuer des larves fait monter la **menace**, et le temps aussi. Avec elle viennent des larves plus nombreuses et plus fortes : 1dpf, puis 3dpf et 5dpf. Ensuite arrivent les mutations : cracheuses au niveau 6, brutes au niveau 8, artilleuses au niveau 10.
 - **5 crêtes rocheuses** barrent la carte de haut en bas. Le seul passage est la brèche du chemin, gardée par **2 tours zebrafish** : 10 tours au total. Chaque tour détruite fait monter la menace. Tant qu'il en reste une, la **Reine Larve** dans la mer est invulnérable. La tuer donne la victoire.
-- L'XP est partagée par tous les joueurs à proximité. Chaque niveau donne 1 point de talent (niveau 30 max).
+- L'XP est partagée par tous les joueurs à proximité. Chaque niveau donne 1 point de talent (niveau 30 max). L'arbre de talents (Tab) rappelle en haut les deux sorts de base de la classe (clic gauche et clic droit), puis propose les techniques, la puissance, l'endurance et une colonne **Cadence & vue** commune à toutes les classes (+10 % de vitesse d'attaque, +12 % de portée de vue par rang).
 - À terre, on a **60 s** pour être relevé par un allié. Dès 30 s, on peut retourner au labo (touche **R**). À 60 s, le retour est automatique.
 - Les arbres, rochers, buissons, caisses, tours et autres obstacles bloquent le passage. Les fougères, les herbes et les fleurs ne bloquent pas.
 - La vie ne remonte pas toute seule. Il y a trois moyens de la récupérer : le Biomédic, le **chef Olivier** au labo (rester près de lui), ou être relevé par un allié quand on est à terre (rester à côté de lui 2,5 s).
@@ -67,8 +68,8 @@ Les **points de recherche** 🧪 sont **communs** à toute l'équipe. Chaque lar
 | Recrues | Un 2e garde dans chaque tour de guet | 300 |
 | Gardes vétérans (3 niv.) | +35 % de dégâts et +20 % de cadence par niveau | 150 / 300 / 500 |
 | Glu sur le chemin (3 niv.) | 2 flaques par niveau, au-delà du mur extérieur, qui ralentissent fortement les larves | 100 / 200 / 350 |
-| Longue-vue (3 niv.) | +15 % de portée de vue pour toute l'équipe par niveau | 120 / 240 / 400 |
-| Mercenaire (jusqu'à 4) | Un allié contrôlé par le serveur qui avance sur le chemin, combat et revient se soigner au comptoir | 250 / 350 / 450 / 550 |
+| Longue-vue (3 niv.) | +15 % de portée de vue pour toute l'équipe par niveau (la caméra recule d'autant) | 120 / 240 / 400 |
+| Mercenaire (jusqu'à 4) | Un allié contrôlé par le serveur qui avance sur le chemin jusqu'à la prochaine tour ennemie encore debout, combat et revient se soigner au comptoir | 250 / 350 / 450 / 550 |
 
 ## Classes
 
@@ -85,7 +86,7 @@ Elles sont classées par type dans l'écran de sélection.
 
 **❄️ Contrôle**
 - **Cryogéniste** : jet d'azote, grenade cryogénique, gel, mur de glace, blizzard.
-- **Généticien** : sa seringue convertit les larves sous 30 % de vie, qui combattent alors pour l'équipe. Il dispose aussi d'un marqueur, d'une mutation en brute, de phéromones et du clonage.
+- **Généticien** : il tire à la seringue (clic gauche). Son clic droit marque une larve pendant 8 s : elle subit +40 % de dégâts et, si elle meurt pendant ce temps (peu importe qui la tue), elle se relève dans son camp et y reste jusqu'à sa mort. 3 larves converties au maximum, +1 par rang de Reprogrammation. Il dispose aussi d'une mutation en brute, de phéromones et du clonage.
 
 **✚ Soutien & défense**
 - **Biomédic** : sérum, zone de soin, soin de groupe, bulle, défibrillateur.
@@ -98,7 +99,8 @@ Elles sont classées par type dans l'écran de sélection.
   - Clic gauche ou cadre de sélection pour choisir des soldats. **Espace** les sélectionne tous.
   - Clic droit : attaque-déplacement. **Maj** + clic droit : déplacement simple. Clic droit sans sélection : point de ralliement.
   - **T** : tenir la position. **H** : recentrer sur la base. Touches de déplacement ou bords de l'écran : caméra.
-  - **1-4** produisent des soldats contre des points de recherche 🧪 : Laborantin armé, Garde blindé, Cryo-soldat, Infirmier de terrain. Les trois derniers se débloquent dans les talents.
+  - **Groupes** : **Ctrl + chiffre** mémorise la sélection dans un groupe, le **chiffre** seul le resélectionne, deux appuis rapides centrent la caméra dessus.
+  - **Maj + 1-4** produisent des soldats contre des points de recherche 🧪 : Laborantin armé, Garde blindé, Cryo-soldat, Infirmier de terrain. Les trois derniers se débloquent dans les talents.
   - Effectif limité à 6 soldats, +2 par rang du talent « Effectifs ». D'autres talents renforcent chaque type.
   - Les **gardes des tours de guet** sont aussi sous son commandement. À leur poste, ils sont hors d'atteinte des larves de corps à corps, mais les tirs et les zones peuvent les blesser. Un garde tué réapparaît à son poste après 90 s.
   - **Expérience** : il gagne l'expérience des ennemis tués près de n'importe lequel de ses soldats ou gardes, comme s'il était sur place, ainsi que celle de tous les ennemis tués par ses soldats, où qu'ils soient.
@@ -119,7 +121,7 @@ Tant qu'il n'y a pas de fichier son, le jeu utilise des sons synthétisés.
 ## Admin et cheats
 
 Le premier joueur qui rejoint depuis le PC du serveur (`localhost` ou une adresse de cette machine) est **admin**. Son menu Échap a un bouton **Cheats** :
-expérience infinie (niveau 30 et tous les points de talent), argent infini, invincibilité, inciblable (les ennemis l'ignorent), sans brouillard de guerre, et vitesse de déplacement x1 à x5.
+expérience infinie (niveau 30 et tous les points de talent), argent infini, invincibilité, inciblable (les ennemis l'ignorent), sans brouillard de guerre, vol (traverse murs et obstacles), niveau de menace (−5 / −1 / +1 / +5) et vitesse de déplacement x1 à x5.
 Si l'admin quitte la partie, le prochain joueur local à rejoindre le devient.
 
 ## Tests et debug

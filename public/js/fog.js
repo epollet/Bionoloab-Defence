@@ -43,8 +43,8 @@ export class Fog {
     this.cache.clear();
   }
 
-  occluders(vx, vy, high, gateKey, rad) {
-    const R = (rad ? rad * (high ? 1.6 : 1) : CONE_RANGE * HIGH_BONUS * this.visionMul) + 40;
+  occluders(vx, vy, high, gateKey, rad, mul = 1) {
+    const R = (rad ? rad * (high ? 1.6 : 1) : CONE_RANGE * HIGH_BONUS * this.visionMul * mul) + 40;
     const out = [];
     const near = (s) => !(s.x1 < vx - R || s.x0 > vx + R || s.y1 < vy - R || s.y0 > vy + R);
     // en hauteur (tour de guet, falaise) on voit par-dessus les murs, les portes et les falaises ; les crêtes bloquent toujours
@@ -57,8 +57,8 @@ export class Fog {
     return out;
   }
 
-  polygon(vx, vy, aim, cone, high, gateKey, rad = 0) {
-    const segs = this.occluders(vx, vy, high, gateKey, rad);
+  polygon(vx, vy, aim, cone, high, gateKey, rad = 0, mul = 1) {
+    const segs = this.occluders(vx, vy, high, gateKey, rad, mul);
     const inRoom = (r) => vx > r[0] && vx < r[2] && vy > r[1] && vy < r[3];
     if (this.nRays !== RAYS) this.buildDirs();
     const dirs = rad && !cone ? this.dirsSmall : this.dirs, NR_ = dirs.length;
@@ -66,7 +66,7 @@ export class Fog {
     let minx = vx, maxx = vx, miny = vy, maxy = vy;
     for (let i = 0; i < NR_; i++) {
       const [a, dx, dy] = dirs[i];
-      const hb = (high ? HIGH_BONUS : 1) * this.visionMul, CR = CONE_RANGE * hb, NR = rad || NEAR_RANGE * (high ? 1.6 : 1);
+      const hb = (high ? HIGH_BONUS : 1) * this.visionMul * mul, CR = CONE_RANGE * hb, NR = rad || NEAR_RANGE * (high ? 1.6 : 1);
       let range = NR;
       if (cone) {
         const d = Math.abs(((a - aim + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
@@ -104,9 +104,9 @@ export class Fog {
       seen.add(v.id);
       // le polygone n'est recalculé que si l'observateur a bougé / tourné, ou si une porte a changé d'état
       const q = v.rad ? 10 : 3; // les soldats (rayon fixe, bords flous) n'ont pas besoin d'un recalcul à chaque pixel
-      const key = `${Math.round(v.x / q)},${Math.round(v.y / q)},${v.cone ? Math.round(v.aim / 0.03) : 'n'},${v.high ? 1 : 0},${gateKey},${this.visionMul},${v.rad || 0}`;
+      const key = `${Math.round(v.x / q)},${Math.round(v.y / q)},${v.cone ? Math.round(v.aim / 0.03) : 'n'},${v.high ? 1 : 0},${gateKey},${this.visionMul},${v.rad || 0},${v.mul || 1}`;
       let c = this.cache.get(v.id);
-      if (!c || c.key !== key) { c = { key, ...this.polygon(v.x, v.y, v.aim, v.cone, v.high, gateKey, v.rad || 0) }; this.cache.set(v.id, c); }
+      if (!c || c.key !== key) { c = { key, ...this.polygon(v.x, v.y, v.aim, v.cone, v.high, gateKey, v.rad || 0, v.mul || 1) }; this.cache.set(v.id, c); }
       return { v, pts: c.pts, bb: c.bb };
     });
     for (const id of this.cache.keys()) if (!seen.has(id)) this.cache.delete(id);
@@ -145,7 +145,7 @@ export class Fog {
     const hw = vw / 2 / zoom + 40, hh = vh / 2 / zoom + 40;
     for (const { v, pts, bb } of this.polys) {
       if (bb[2] < camX - hw || bb[0] > camX + hw || bb[3] < camY - hh || bb[1] > camY + hh) continue;
-      const vr = v.rad ? v.rad * 1.15 : CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul;
+      const vr = v.rad ? v.rad * 1.15 : CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul * (v.mul || 1);
       const g = c.createRadialGradient(v.x, v.y, 0, v.x, v.y, vr);
       g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g;

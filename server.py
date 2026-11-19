@@ -5,7 +5,7 @@ Puis chaque joueur ouvre http://<ip-du-pc>:8080 dans son navigateur.
 Aucune dépendance : HTTP + WebSocket implémentés avec la bibliothèque standard.
 Le serveur fait autorité : toute la simulation tourne ici, les clients affichent.
 """
-import asyncio, base64, hashlib, json, math, mimetypes, os, random, socket, struct, sys, time
+import asyncio, base64, hashlib, json, math, mimetypes, os, random, secrets, socket, struct, sys, time
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(ROOT, "public")
@@ -233,6 +233,8 @@ COMMON_TALENTS = [
     {"id": "pow", "name": "Puissance", "max": 5, "desc": "+8% dégâts et soins par rang"},
     {"id": "cdr", "name": "Célérité", "max": 3, "desc": "-8% temps de recharge par rang"},
     {"id": "spd", "name": "Agilité", "max": 3, "desc": "+5% vitesse de déplacement par rang"},
+    {"id": "aspd", "name": "Cadence", "max": 3, "desc": "+10% vitesse d'attaque (clic gauche) par rang"},
+    {"id": "sight", "name": "Œil de lynx", "max": 3, "desc": "+12% portée de vue par rang (la caméra recule d'autant)"},
 ]
 CLASS_TALENTS = {
     "gunner": [("Rafale", "Cadence de tir x2.5 pendant 4 s"), ("Roulade", "Esquive rapide dans la direction de déplacement"),
@@ -254,7 +256,7 @@ CLASS_TALENTS = {
     "alchemist": [("Catalyseur", "La prochaine réaction est doublée"), ("Distillation", "Recycle les flaques proches en soins pour l'équipe"),
                   ("Grand œuvre", "5 s : chaque fiole contient les trois couleurs"), ("potency", "Concentration", "+15% de dégâts des fioles et réactions par rang")],
     "geneticist": [("Mutation forcée", "Une larve alliée devient une brute"), ("Phéromone", "Attire toutes les larves dans une zone"),
-                   ("Clonage", "Duplique votre meilleure larve alliée"), ("reprog", "Reprogrammation", "+8% de seuil de conversion et +5 s de durée par rang")],
+                   ("Clonage", "Duplique votre meilleure larve alliée"), ("reprog", "Reprogrammation", "+1 larve convertie maximum par rang")],
     "pharma": [("Antidote", "Fléchette qui purge les effets négatifs et soigne 20%"), ("Nuage de dispersion", "Applique le produit choisi à tous les alliés de la zone"),
                ("Sérum expérimental", "Les trois produits sans effet secondaire pendant 8 s"), ("dosage", "Dosage précis", "+15% de durée des produits par rang")],
     "radio": [("Mode Bouclier", "Les émetteurs régénèrent un bouclier sur les alliés"), ("Mode Brouillage", "Les émetteurs ralentissent les larves et brouillent les tours"),
@@ -266,9 +268,35 @@ SECONDARY_NAMES = {"gunner": ("Pipette-blaster", "Grenade"), "tank": ("Coup de v
                    "healer": ("Sérum", "Zone de soin"), "cryo": ("Jet d'azote", "Grenade cryo"),
                    "engineer": ("Cloueuse", "Tourelle"),
                    "bioreactor": ("Bélier hydraulique", "Bouclier de cuve"), "pyro": ("Lance-flammes", "Cocktail Molotov"),
-                   "alchemist": ("Lancer de fiole", "Changer de fiole"), "geneticist": ("Seringue de reprogrammation", "Marqueur génétique"),
+                   "alchemist": ("Lancer de fiole", "Changer de fiole"), "geneticist": ("Seringue toxique", "Marqueur de reprogrammation"),
                    "pharma": ("Fléchette", "Changer de produit"), "radio": ("Onde", "Poser un émetteur"),
                    "manager": ("Pistolet de service", "Rappel des troupes")}
+BASE_DESC = {
+    "gunner": ("Tir rapide à distance (14 dégâts par balle).",
+               "Lancée vers le curseur, elle explose en zone (65 dégâts). Recharge 6 s."),
+    "tank": ("Frappe de vapeur en cône devant soi (22 dégâts) qui repousse les larves.",
+             "-65 % de dégâts reçus pendant 4 s. Recharge 10 s."),
+    "healer": ("Projectile de sérum qui soigne l'allié touché (17 PV) ou blesse une larve.",
+               "Zone de soin posée au curseur : soigne les alliés qui s'y trouvent pendant 5 s. Recharge 12 s."),
+    "cryo": ("Cône d'azote qui blesse et ralentit fortement les larves.",
+             "Explose en zone et gèle les larves 1,2 s. Recharge 2,5 s."),
+    "engineer": ("Tir rapide de clous (10 dégâts).",
+                 "Pose une tourelle automatique (2 max, +1 par rang de Logistique). Recharge 8 s."),
+    "bioreactor": ("Frappe en cône qui repousse les larves et fait monter la pression.",
+                   "-65 % de dégâts pendant 3 s ; les coups reçus remplissent la jauge deux fois plus vite."),
+    "pyro": ("Cône de feu continu qui consomme du carburant (il se recharge quand on arrête) et enflamme l'herbe.",
+             "Laisse une nappe de feu d'environ 6 s, même sur le chemin. Recharge 5 s."),
+    "alchemist": ("Lance une fiole qui laisse une flaque : rouge = brûle, bleue = ralentit, verte = acide (dégâts subis augmentés). Deux couleurs qui se touchent réagissent.",
+                  "Change la couleur de la fiole : rouge → bleue → verte."),
+    "geneticist": ("Tir de seringue à distance (14 dégâts).",
+                   "Marque la larve touchée pendant 8 s : elle subit +40 % de dégâts de toute l'équipe et, si elle meurt pendant ce temps (quel que soit le tueur), elle se relève dans votre camp et y reste jusqu'à sa mort. 3 larves converties au maximum (+1 par rang de Reprogrammation). Recharge 3 s."),
+    "pharma": ("Sur un allié, injecte le produit choisi (Adrénaline : vitesse et cadence puis fatigue ; Stéroïde : +40 % de dégâts ; Anesthésiant : -50 % de dégâts reçus mais plus lent). Deux produits = cocktail, trois = overdose. Sur une larve : 9 dégâts.",
+               "Change le produit : Adrénaline → Stéroïde → Anesthésiant."),
+    "radio": ("Projectile qui traverse une larve (12 dégâts).",
+              "Pose un émetteur (3 max). Ils amplifient les dégâts des alliés à portée ; les talents débloquent les modes Bouclier et Brouillage. Trois émetteurs en triangle doublent l'effet à l'intérieur."),
+    "manager": ("Tir simple (9 dégâts).",
+                "Tous vos soldats viennent vers vous. Recharge 6 s."),
+}
 ICONS = {"gunner": ["icon_burst", "icon_dash", "icon_burst"], "tank": ["icon_taunt", "icon_dash", "icon_slam"],
          "healer": ["icon_heal", "icon_bubble", "icon_revive"], "cryo": ["icon_freeze", "icon_icewall", "icon_blizzard"],
          "engineer": ["icon_repair", "icon_mine", "icon_turret"],
@@ -302,6 +330,9 @@ def talent_tree(cls):
     common["spd"].update(col=4, row=1, req="vit")
     common["cdr"].update(col=4, row=2, req="spd")
     t += [common["vit"], common["spd"], common["cdr"]]
+    common["aspd"].update(col=5, row=0)
+    common["sight"].update(col=5, row=1)
+    t += [common["aspd"], common["sight"]]
     return t
 
 
@@ -795,7 +826,9 @@ class Player(Ent):
         self.cd = [0.0] * 5
         self.state = "alive"  # alive | down | dead
         self.admin = False  # premier joueur connecté depuis le PC du serveur
-        self.ch = {"xp": False, "money": False, "god": False, "hide": False, "fog": False, "spd": 1}  # cheats (admin)
+        self.ch = {"xp": False, "money": False, "god": False, "hide": False, "fog": False, "fly": False, "spd": 1}  # cheats (admin)
+        self.token = secrets.token_hex(12)  # reconnexion après un rafraîchissement de la page
+        self.disc_t = None  # instant de la déconnexion (None = connecté)
         self.down_until = 0
         self.respawn_at = 0
         self.revive = 0.0
@@ -948,6 +981,8 @@ class Larva(Ent):
         self.last_attacker = None
         self.ally_until = 0     # convertie par le Généticien
         self.ally_owner = None
+        self.reprog_until = 0   # piquée par la seringue du Généticien : convertie si elle meurt avant
+        self.reprog_owner = None
         self.vuln_until = 0     # marquée / acide : dégâts reçus augmentés
         self.vuln_mul = 1.0
 
@@ -1039,7 +1074,7 @@ class Game:
     def reset_player(self, p):
         np_ = Player(p.name, p.cls)
         np_.id = p.id
-        np_.admin, np_.ch = p.admin, p.ch
+        np_.admin, np_.ch, np_.token, np_.disc_t = p.admin, p.ch, p.token, p.disc_t
         self.players[p.id] = np_
         return np_
 
@@ -1185,6 +1220,8 @@ class Game:
         l.hp -= dmg
         l.last_attacker = owner
         self.ev(e="dmg", i=l.id, o=owner, x=round(l.x), y=round(l.y - l.r), v=round(dmg), c=1 if crit else 0)
+        if l.hp <= 0 and not l.ally_until and l.reprog_until > self.time and self.try_convert(l):
+            return
         if l.hp <= 0:
             del self.larvae[l.id]
             self.ev(e="die", x=round(l.x), y=round(l.y), k=l.kind, a=round(l.a, 1))
@@ -1195,6 +1232,30 @@ class Game:
             self.give_xp(l.x, l.y, l.xp, owner)
             if owner in self.players:
                 self.players[owner].kills += 1
+
+    def conv_cap(self, g):
+        return 3 + g.t("reprog")
+
+    def conv_count(self, g):
+        return sum(1 for o in self.larvae.values() if o.ally_owner == g.id and o.ally_until > self.time)
+
+    def try_convert(self, l):
+        """larve piquée par la seringue qui vient de mourir : elle se relève dans le camp du Généticien (s'il a de la place)"""
+        g = self.players.get(l.reprog_owner)
+        if not g or g.cls != "geneticist" or self.conv_count(g) >= self.conv_cap(g):
+            return False
+        rp = g.t("reprog")
+        l.hp = l.max_hp * 0.6
+        l.ally_until, l.ally_owner = ALLY_FOREVER, g.id
+        l.reprog_until, l.taunt, l.taunt_until = 0, None, 0
+        l.vuln_until = 0
+        self.ev(e="fx", k="convert", x=round(l.x), y=round(l.y))
+        # la larve est vaincue : expérience, recherche et menace comme pour une mort
+        self.add_threat(l.tp)
+        self.credits += max(1, round(l.tp * 2))
+        self.give_xp(l.x, l.y, l.xp, g.id)
+        g.kills += 1
+        return True
 
     def hurt_tower(self, t, dmg, owner=None):
         if t["hp"] <= 0:
@@ -1339,7 +1400,7 @@ class Game:
         if slot >= 2 and p.t(f"a{slot-1}") == 0:
             return
         cls = p.cls
-        base_cd = COOLDOWNS[cls][slot] * (p.cdm() if slot > 0 else 1)
+        base_cd = COOLDOWNS[cls][slot] * (p.cdm() if slot > 0 else 1 / (1 + 0.1 * p.t("aspd")))
         a = math.atan2(my - p.y, mx - p.x)
         # les projectiles partent du canon (à hauteur du fusil) et visent le curseur depuis ce point
         ga = math.atan2(my - (p.y - GUN_H), mx - p.x)
@@ -1670,12 +1731,12 @@ class Game:
                 return True
         if cls == "geneticist":
             if slot == 0:
-                pr = self.fire(ox, oy, ga, 760, 0.85, 10 * pw, "p", "syringe", p.id, r=10)
-                pr.conv = True
+                self.fire(ox, oy, ga, 760, 0.85, 14 * pw, "p", "syringe", p.id, r=10)
                 return True
             if slot == 1:
                 pr = self.fire(ox, oy, ga, 900, 0.85, 6 * pw, "p", "marker", p.id, r=10)
                 pr.mark = True
+                pr.conv = True
                 return True
             if slot == 2:
                 tgt = min((l for l in self.larvae.values() if l.ally_owner == p.id and l.ally_until > now and dist(l.x, l.y, mx, my) < 600),
@@ -1703,7 +1764,7 @@ class Game:
                     c = self.spawn_larva(best.kind, best.rk, best.x + random.uniform(-60, 60), best.y + random.uniform(-60, 60))
                     c.max_hp = c.hp = best.max_hp
                     c.dmg, c.r, c.range = best.dmg, best.r, best.range
-                    c.ally_until, c.ally_owner = now + 20 + 5 * p.t("reprog"), p.id
+                    c.ally_until, c.ally_owner = ALLY_FOREVER, p.id
                 self.ev(e="boom", x=round(best.x), y=round(best.y), r=80, k="clone")
                 return True
         if cls == "pharma":
@@ -1951,7 +2012,8 @@ class Game:
                 if z["k"] == "gel":
                     self.slow(l, 0.4, 0.5, z["owner"])
                 else:
-                    l.vuln_until, l.vuln_mul = now + 0.6, 1.25
+                    if not (l.vuln_until > now and l.vuln_mul >= 1.25):  # ne remplace pas une marque plus forte
+                        l.vuln_until, l.vuln_mul = now + 0.6, 1.25
                     self.hurt_larva(l, 22 * z["pw"] * 0.25, z["owner"])
         self.rzones = [z for z in self.rzones if z["until"] > now]
         self.lures = [u for u in self.lures if u["until"] > now]
@@ -2211,6 +2273,12 @@ class Game:
                             dd = dist(l.x, l.y, u["x"], u["y"])
                             if dd < bd and l.id in self.larvae:
                                 tgt, bd = l, dd
+                if tgt is None:
+                    for t in self.towers:
+                        if t["hp"] > 0 and abs(t["x"] - u["x"]) < bd + 60 and abs(t["y"] - u["y"]) < bd + 60:
+                            dd = dist(t["x"], t["y"], u["x"], u["y"])
+                            if dd < bd + 60:
+                                tgt, bd = TowerTgt(t), dd
             goal = None
             if u["type"] == "medic":
                 if u["cd"] <= 0:
@@ -2239,9 +2307,15 @@ class Game:
                             if not l.ally_until and dist(l.x, l.y, u["x"], u["y"]) < d["range"] + l.r and abs(angdiff(math.atan2(l.y - u["y"], l.x - u["x"]), u["a"])) < 0.45:
                                 self.slow(l, 0.5, 1.0)
                                 self.hurt_larva(l, u["dmg"], u["owner"])
+                        for t in self.towers:
+                            if t["hp"] > 0 and dist(t["x"], t["y"], u["x"], u["y"]) < d["range"] + 60 and abs(angdiff(math.atan2(t["y"] - u["y"], t["x"] - u["x"]), u["a"])) < 0.6:
+                                self.hurt_tower(t, u["dmg"], u["owner"])
                         self.ev(e="cone", id=-u["id"], x=round(u["x"]), y=round(u["y"]), a=round(u["a"], 2), r=d["range"], w=0.45, k="cryo")
                     else:
-                        self.hurt_larva(tgt, u["dmg"], u["owner"])
+                        if isinstance(tgt, TowerTgt):
+                            self.hurt_tower(tgt.t, u["dmg"], u["owner"])
+                        else:
+                            self.hurt_larva(tgt, u["dmg"], u["owner"])
                         self.ev(e="bite", x=round(tgt.x), y=round(tgt.y))
             if goal is None and u["order"] and not u["hold"]:
                 if u["path"]:
@@ -2388,7 +2462,8 @@ class Game:
                     p.y += mvy / ln * sp * dt
             p.x = max(20, min(W - 20, p.x))
             p.y = max(20, min(H - 20, p.y))
-            p.x, p.y = self.col.push(p.x, p.y, PLAYER_R)
+            if not p.ch["fly"]:  # cheat vol : traverse tout
+                p.x, p.y = self.col.push(p.x, p.y, PLAYER_R)
             p.high = self.col.high(p.x, p.y)
             # labo = obstacle
             p.inside = lab_inside(p.x, p.y)
@@ -2698,16 +2773,8 @@ class Game:
                                     if pr.mark:
                                         l.vuln_until, l.vuln_mul = self.time + 8, 1.4
                                         self.ev(e="fx", k="mark", x=round(l.x), y=round(l.y))
-                                    if pr.conv:
-                                        o = self.players.get(pr.owner)
-                                        rp = o.t("reprog") if o else 0
-                                        if l.hp - pr.dmg > 0 and (l.hp - pr.dmg) / l.max_hp < 0.30 + 0.08 * rp and l.kind != "boss":
-                                            l.hp -= pr.dmg
-                                            l.ally_until, l.ally_owner = self.time + 20 + 5 * rp, pr.owner
-                                            l.taunt = None
-                                            self.ev(e="fx", k="convert", x=round(l.x), y=round(l.y))
-                                            dead = True
-                                            continue
+                                    if pr.conv:  # seringue : marque de reprogrammation (6 s)
+                                        l.reprog_until, l.reprog_owner = self.time + 8, pr.owner
                                     self.hurt_larva(l, pr.dmg, pr.owner)
                                     if len(pr.hit) > pr.pierce:
                                         dead = True
@@ -2818,6 +2885,11 @@ class Game:
                 d = dist(tu["x"], tu["y"], t["x"], t["y"])
                 if d < bd:
                     best, bd = tu, d
+            for un in self.units.values():
+                if abs(un["x"] - t["x"]) < bd and abs(un["y"] - t["y"]) < bd:
+                    d = dist(un["x"], un["y"], t["x"], t["y"])
+                    if d < bd:
+                        best, bd = un, d
             if best:
                 bx, by = (best.x, best.y) if isinstance(best, Player) else (best["x"], best["y"])
                 a = math.atan2(by - t["y"] + 60, bx - t["x"])
@@ -2901,13 +2973,16 @@ class Game:
         q.ai_wp = 0
         q.ai_retreat = False
         q.ai_think = 0
+        q.ai_off = ((k % 4) - 1.5) * 46  # écart latéral sur le chemin : ils ne s'empilent plus
+        q.ai_chk = (0, 0, 0)  # (x, y, instant) : détection de blocage
+        q.ai_dodge = None
         avg = sum(h.lvl for h in humans) / max(1, len(humans))
         # les mercenaires commencent niveau 1 et gagnent de l'expérience comme les joueurs
         self.players[q.id] = q
         broadcast(self.roster())
 
     def update_allies(self, dt, now):
-        order = ["a1", "a2", "a3", "pow", "vit", "a1p", "a2p", "a3p", "spd", "cdr", "crit", "armor", "healp", "slowp", "turrets",
+        order = ["a1", "a2", "a3", "pow", "vit", "a1p", "a2p", "a3p", "aspd", "spd", "cdr", "crit", "armor", "healp", "slowp", "turrets",
                  "ventil", "combust", "potency", "reprog", "dosage", "antenna", "effectifs"]
         for p in self.players.values():
             if not getattr(p, "ai", False):
@@ -2927,7 +3002,20 @@ class Game:
             if p.ai_think > 0:
                 continue
             p.ai_think = 0.15
-            path, cap = self.ally_paths[p.ai_route], self.ally_caps[p.ai_route]
+            path = self.ally_paths[p.ai_route]
+            # front : on avance jusqu'à ~700 px de la prochaine tour ennemie encore debout (jusqu'au rivage s'il n'y en a plus)
+            live = [t["x"] for t in self.towers if t["hp"] > 0]
+            front = min(live) - 700 if live else SHORE_X - 500
+            cap = max(self.ally_caps[p.ai_route], max((i for i, q in enumerate(path) if q[0] < front), default=0))
+
+            def wpt(i):  # point de passage décalé sur le côté (hors du labo), propre à chaque mercenaire
+                if i < 4:
+                    return path[i]
+                a_, b_ = path[i - 1], path[min(len(path) - 1, i + 1)]
+                dx_, dy_ = b_[0] - a_[0], b_[1] - a_[1]
+                dl_ = math.hypot(dx_, dy_) or 1
+                o_ = getattr(p, "ai_off", 0)
+                return (path[i][0] - dy_ / dl_ * o_, path[i][1] + dx_ / dl_ * o_)
             frac = p.hp / p.max_hp()
             if frac < 0.35:
                 p.ai_retreat = True
@@ -2943,17 +3031,30 @@ class Game:
                         tgt, bd = l, d
             goal = None
             if p.ai_retreat:
-                if dist(p.x, p.y, *path[p.ai_wp]) < 60 and p.ai_wp > 0:
+                if dist(p.x, p.y, *wpt(p.ai_wp)) < 60 and p.ai_wp > 0:
                     p.ai_wp -= 1
-                goal = path[p.ai_wp]
+                goal = wpt(p.ai_wp)
             elif tgt and bd < (150 if p.cls != "tank" else 60):
-                if p.ai_wp > 0 and dist(p.x, p.y, *path[p.ai_wp - 1]) < 80:
+                if p.ai_wp > 0 and dist(p.x, p.y, *wpt(p.ai_wp - 1)) < 80:
                     p.ai_wp -= 1
-                goal = path[max(0, p.ai_wp - 1)]  # recule un peu
+                goal = wpt(max(0, p.ai_wp - 1))  # recule un peu
             elif not tgt or p.cls == "tank":
-                if dist(p.x, p.y, *path[p.ai_wp]) < 60 and p.ai_wp < cap:
+                p.ai_wp = min(p.ai_wp, len(path) - 1)
+                if dist(p.x, p.y, *wpt(p.ai_wp)) < 60 and p.ai_wp < cap:
                     p.ai_wp += 1
-                goal = path[p.ai_wp] if not (tgt and p.cls == "tank") else (tgt.x, tgt.y)
+                elif p.ai_wp > cap:  # une tour a été reconstruite / route plus courte : on recule
+                    p.ai_wp -= 1
+                goal = wpt(p.ai_wp) if not (tgt and p.cls == "tank") else (tgt.x, tgt.y)
+            # blocage : s'il n'a presque pas bougé en 1,5 s alors qu'il a un but, il fait un pas de côté
+            cx_, cy_, ct_ = getattr(p, "ai_chk", (p.x, p.y, now))
+            if now - ct_ > 1.5:
+                if goal and dist(goal[0], goal[1], p.x, p.y) > 70 and dist(cx_, cy_, p.x, p.y) < 25:
+                    ang = math.atan2(goal[1] - p.y, goal[0] - p.x) + random.choice((-1.3, 1.3))
+                    p.ai_dodge = (p.x + math.cos(ang) * 120, p.y + math.sin(ang) * 120, now + 0.8)
+                p.ai_chk = (p.x, p.y, now)
+            dg = getattr(p, "ai_dodge", None)
+            if dg and now < dg[2]:
+                goal = (dg[0], dg[1])
             keys = 0
             if goal:
                 dx, dy = goal[0] - p.x, goal[1] - p.y
@@ -3043,7 +3144,7 @@ class Game:
     # ------------------------------------------------------------------ réseau
     def roster(self):
         return {"t": "roster", "players": [
-            {"id": p.id, "name": p.name, "cls": p.cls} for p in self.players.values()], "phase": self.phase}
+            {"id": p.id, "name": p.name, "cls": p.cls, "off": p.disc_t is not None} for p in self.players.values()], "phase": self.phase}
 
     def snapshot(self):
         now = self.time
@@ -3077,6 +3178,7 @@ class Game:
             if l.taunt_until > now: f |= 4
             if l.ally_until: f |= 8
             if l.vuln_until > now: f |= 16
+            if l.reprog_until > now: f |= 32
             ls.append([l.id, KIND_IDX[l.kind], round(l.x), round(l.y), round(l.a, 1), round(100 * l.hp / l.max_hp), f])
         return {
             "t": "s", "time": round(now - self.t0, 1), "phase": self.phase,
@@ -3111,6 +3213,8 @@ class Game:
     def private(self, p):
         now = self.time
         extra = {}
+        if p.cls == "geneticist":
+            extra = {"conv": [self.conv_count(p), self.conv_cap(p)]}
         if p.cls == "manager":
             extra = {"q": p.queue, "qt": round(p.prod_t, 1), "cap": self.unit_cap(p), "nu": sum(1 for u in self.units.values() if u["owner"] == p.id)}
         if p.admin:
@@ -3122,6 +3226,17 @@ class Game:
     def results(self):
         return [{"name": p.name, "cls": p.cls, "lvl": p.lvl, "kills": p.kills, "dmg": round(p.dmg_done), "heal": round(p.heal_done), "downs": p.downs}
                 for p in self.players.values()]
+
+
+ALLY_FOREVER = 1e12  # une larve convertie reste alliée jusqu'à sa mort
+
+
+class TowerTgt:
+    """tour ennemie vue comme une cible par les soldats du gérant"""
+    __slots__ = ("x", "y", "r", "t")
+
+    def __init__(self, t):
+        self.x, self.y, self.r, self.t = t["x"], t["y"], 60, t
 
 
 def angdiff(a, b):
@@ -3263,8 +3378,8 @@ def is_local(writer):
 
 def init_msg(pid):
     p = GAME.players.get(pid)
-    return {"t": "init", "you": pid, "admin": bool(p and p.admin), "map": GAME.map, "kinds": KIND_LIST, "phase": GAME.phase,
-            "classes": {k: {**v, "talents": talent_tree(k), "abil": SECONDARY_NAMES[k], "icons": ICONS[k], "rmbIcon": ICON_RMB[k],
+    return {"t": "init", "you": pid, "admin": bool(p and p.admin), "token": p.token if p else None, "map": GAME.map, "kinds": KIND_LIST, "phase": GAME.phase,
+            "classes": {k: {**v, "talents": talent_tree(k), "abil": SECONDARY_NAMES[k], "icons": ICONS[k], "rmbIcon": ICON_RMB[k], "base": BASE_DESC[k],
                             "anames": [CLASS_TALENTS[k][i][0] for i in range(3)]} for k, v in CLASSES.items()},
             "shop": SHOP_ITEMS, "units": [{"id": k, **{kk: v for kk, v in UNIT_TYPES[k].items()}} for k in UNIT_ORDER]}
 
@@ -3281,10 +3396,30 @@ def handle_msg(writer, msg):
         p = GAME.add_player(str(msg.get("name", ""))[:16], cls_)
         CLIENTS[writer] = p.id
         # admin : le premier joueur qui joue depuis le PC du serveur
-        p.admin = is_local(writer) and not any(q.admin for q in GAME.players.values() if q is not p)
+        online = set(CLIENTS.values())
+        p.admin = is_local(writer) and not any(q.admin and q.id in online for q in GAME.players.values() if q is not p)
         send(writer, init_msg(p.id))
         broadcast(GAME.roster())
         GAME.announce(f"{p.name} ({CLASSES[p.cls]['name']}) rejoint l'équipe", "#9fe0ff")
+        return
+    if t == "resume":  # retour d'un joueur après un rafraîchissement / une coupure : il reprend son personnage
+        tok = str(msg.get("token", ""))
+        q = next((q for q in GAME.players.values() if q.token == tok and not getattr(q, "ai", False)), None)
+        if not tok or not q or q.disc_t is None and q.id in CLIENTS.values():
+            send(writer, {"t": "resume_fail"})
+            return
+        for w, i in list(CLIENTS.items()):  # ancienne connexion encore ouverte (autre onglet) : elle perd le personnage
+            if i == q.id and w is not writer:
+                CLIENTS[w] = None
+                send(w, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"]})
+        if pid and pid != q.id and pid in GAME.players:
+            del GAME.players[pid]
+        q.disc_t = None
+        q.tp_seq += 1
+        CLIENTS[writer] = q.id
+        send(writer, init_msg(q.id))
+        broadcast(GAME.roster())
+        GAME.announce(f"{q.name} est de retour", "#9fe0ff")
         return
     if t == "pp":  # mesure du ping
         send(writer, {"t": "pp", "c": msg.get("c")})
@@ -3317,7 +3452,9 @@ def handle_msg(writer, msg):
             else:
                 if d > maxd:
                     px, py = p.x + (px - p.x) / d * maxd, p.y + (py - p.y) / d * maxd
-                px, py = GAME.col.push(max(20, min(W - 20, px)), max(20, min(H - 20, py)), PLAYER_R)
+                px, py = max(20, min(W - 20, px)), max(20, min(H - 20, py))
+                if not p.ch["fly"]:
+                    px, py = GAME.col.push(px, py, PLAYER_R)
                 p.x, p.y = px, py
                 p.cpos_t = now
         p.keys = int(msg.get("k", 0))
@@ -3374,7 +3511,11 @@ def handle_msg(writer, msg):
             GAME.announce(f"{p.name} retourne au Bionolab", "#9fe0ff")
     elif t == "cheat" and p.admin:
         k, v = str(msg.get("k", "")), msg.get("v")
-        if k == "spd":
+        if k == "threat":
+            GAME.threat_lvl = max(1, min(30, int(v or 1)))
+            GAME.threat_pts = 0
+            GAME.announce(f"Menace réglée au niveau {GAME.threat_lvl} (admin)", "#ffb347")
+        elif k == "spd":
             p.ch["spd"] = max(1, min(5, int(v or 1)))
             p.tp_seq += 1
         elif k in p.ch:
@@ -3482,14 +3623,13 @@ async def on_conn(reader, writer):
         pass
     finally:
         pid = CLIENTS.pop(writer, None)
-        if pid in GAME.players:
-            name = GAME.players[pid].name
-            del GAME.players[pid]
-            GAME.turrets = {k: v for k, v in GAME.turrets.items() if v["owner"] != pid}
-            GAME.announce(f"{name} a quitté la partie", "#aaa")
+        if pid in GAME.players and pid not in CLIENTS.values():
+            # le personnage reste en jeu : le joueur peut le reprendre en rechargeant la page (voir "resume")
+            q = GAME.players[pid]
+            q.disc_t = time.time()
+            q.keys, q.lmb, q.rmb = 0, False, False
+            GAME.announce(f"{q.name} s'est déconnecté (il peut revenir)", "#aaa")
             broadcast(GAME.roster())
-        if not any(not getattr(q, "ai", False) for q in GAME.players.values()) and GAME.phase != "lobby":
-            GAME.reset()
         try:
             writer.close()
         except Exception:
@@ -3508,6 +3648,8 @@ async def game_loop():
             import traceback
             traceback.print_exc()
         tick += 1
+        if tick % 30 == 0:
+            drop_ghosts()
         if GAME.phase != last_phase:
             last_phase = GAME.phase
             broadcast(GAME.roster())
@@ -3525,6 +3667,34 @@ async def game_loop():
         if delay < -0.5:
             nxt = time.perf_counter()
         await asyncio.sleep(max(0, delay))
+
+
+GHOST_LOBBY, GHOST_PLAY, EMPTY_RESET = 20, 1800, 120
+
+
+def drop_ghosts():
+    """retire les personnages déconnectés depuis trop longtemps ; réinitialise la partie si plus personne n'est connecté"""
+    now = time.time()
+    online = set(CLIENTS.values())
+    changed = False
+    for q in list(GAME.players.values()):
+        if q.disc_t is None or getattr(q, "ai", False):
+            continue
+        if now - q.disc_t > (GHOST_LOBBY if GAME.phase == "lobby" else GHOST_PLAY):
+            del GAME.players[q.id]
+            GAME.turrets = {k: v for k, v in GAME.turrets.items() if v["owner"] != q.id}
+            GAME.announce(f"{q.name} a quitté la partie", "#aaa")
+            changed = True
+    humans = [q for q in GAME.players.values() if not getattr(q, "ai", False)]
+    if GAME.phase != "lobby" and not any(q.id in online for q in humans):
+        last = max([q.disc_t or now for q in humans], default=0)
+        if not humans or now - last > EMPTY_RESET:  # plus aucun joueur connecté depuis 2 min : on repart de zéro
+            for q in humans:
+                del GAME.players[q.id]
+            GAME.reset()
+            changed = True
+    if changed:
+        broadcast(GAME.roster())
 
 
 def local_ips():
