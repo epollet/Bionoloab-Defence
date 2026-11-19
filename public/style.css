@@ -174,8 +174,8 @@ h2 { margin: 0 0 8px; }
 
 #perf { line-height: 1.5; max-width: 560px; }
 
-#newCharBtn { position: absolute; bottom: 64px; right: 14px; pointer-events: auto; background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
-#newCharBtn:hover { color: var(--text); border-color: var(--accent); }
+#escBtn { position: absolute; bottom: 64px; right: 14px; pointer-events: auto; background: var(--panel); color: var(--muted); border: 1px solid var(--line); border-radius: 10px; padding: 6px 12px; font: inherit; font-size: 13px; cursor: pointer; }
+#escBtn:hover { color: var(--text); border-color: var(--accent); }
 
 .tlinks path.stub { stroke: rgba(160,200,210,.6); stroke-width: 3; stroke-dasharray: 3 5; }
 .tlinks .stubdot { fill: rgba(160,200,210,.6); }
@@ -237,3 +237,26 @@ h2 { margin: 0 0 8px; }
 .rts-queue .bar { display: inline-block; width: 140px; height: 8px; background: rgba(0,0,0,.5); border-radius: 4px; vertical-align: middle; overflow: hidden; }
 .rts-queue .bar i { display: block; height: 100%; background: #7dff8a; }
 .rts-help { margin-top: 4px; color: var(--muted); font-size: 11px; }
+
+/* ---------- équipe visible depuis le choix de classe ---------- */
+#menu { gap: 18px; }
+.menu-side { position: relative; background: var(--panel); border: 1px solid var(--line); border-radius: 20px; padding: 18px 16px; width: 250px; max-height: 94vh; overflow: auto; backdrop-filter: blur(6px); align-self: center; }
+.menu-side h3 { margin: 0 0 10px; font-size: 17px; color: #9fe0ff; text-align: center; }
+.menu-side .mt { display: flex; align-items: center; gap: 10px; background: rgba(255,255,255,.06); border-radius: 12px; padding: 6px 10px; margin-bottom: 8px; }
+.menu-side .mt img { height: 46px; width: 40px; object-fit: contain; }
+.menu-side .mt small { color: var(--muted); }
+.menu-side .empty { color: var(--muted); font-size: 14px; text-align: center; }
+@media (max-width: 1180px) { .menu-side { display: none; } }
+
+/* ---------- menu Échap ---------- */
+.esc-box { width: min(520px, 94vw); }
+.esc-sec { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.esc-row { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; }
+.esc-row button, .esc-wide { background: rgba(255,255,255,.07); border: 1px solid var(--line); color: var(--text); border-radius: 10px; padding: 7px 14px; font: inherit; font-size: 14px; }
+.esc-row button:hover, .esc-wide:hover { border-color: var(--accent); }
+.esc-row button.on { background: rgba(63,210,199,.25); border-color: var(--accent); color: #fff; font-weight: 700; }
+.esc-wide { min-width: 260px; font-size: 16px; }
+.esc-wide.cheat { border-color: #ffb347; color: #ffd9a0; }
+#cheatPanel { display: flex; flex-direction: column; align-items: center; gap: 8px; margin-top: 4px; }
+#cheatPanel.hidden { display: none; }
+.esc-row.cheats button.on { background: rgba(255,179,71,.25); border-color: #ffb347; }

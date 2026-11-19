@@ -14,7 +14,8 @@ export class Fog {
     this.c = this.canvas.getContext('2d');
     const mk = (a) => ({ ax: a[0], ay: a[1], bx: a[2], by: a[3], x0: Math.min(a[0], a[2]), x1: Math.max(a[0], a[2]), y0: Math.min(a[1], a[3]), y1: Math.max(a[1], a[3]) });
     this.walls = map.wallSegs.map(mk).concat((map.labWallSegs || map.labSegs.slice(0, 5)).map((s) => ({ ...mk(s), room: map.labRect })),
-      (map.shopSegs || []).slice(0, 5).map((s) => ({ ...mk(s), room: map.shopRect })));
+      (map.shopSegs || []).slice(0, 5).map((s) => ({ ...mk(s), room: map.shopRect })),
+      ((map.office && map.office.segs) || []).map((s) => ({ ...mk(s), room: map.office.rect })));
     this.ridges = (map.ridgeSegs || []).map(mk);
     this.cliffs = [];
     for (const q of map.plateaus) {
@@ -35,10 +36,15 @@ export class Fog {
     this.buildDirs();
   }
 
-  buildDirs() { this.nRays = RAYS; this.dirs = []; for (let i = 0; i < RAYS; i++) { const a = (i / RAYS) * Math.PI * 2; this.dirs.push([a, Math.cos(a), Math.sin(a)]); } this.cache.clear(); }
+  buildDirs() {
+    const mk = (n) => { const d = []; for (let i = 0; i < n; i++) { const a = (i / n) * Math.PI * 2; d.push([a, Math.cos(a), Math.sin(a)]); } return d; };
+    this.nRays = RAYS; this.dirs = mk(RAYS);
+    this.dirsSmall = mk(Math.round(RAYS * 0.45)); // observateurs à rayon fixe (soldats, installations) : moins de rayons suffisent
+    this.cache.clear();
+  }
 
-  occluders(vx, vy, high, gateKey) {
-    const R = CONE_RANGE * HIGH_BONUS * this.visionMul + 40;
+  occluders(vx, vy, high, gateKey, rad) {
+    const R = (rad ? rad * (high ? 1.6 : 1) : CONE_RANGE * HIGH_BONUS * this.visionMul) + 40;
     const out = [];
     const near = (s) => !(s.x1 < vx - R || s.x0 > vx + R || s.y1 < vy - R || s.y0 > vy + R);
     // en hauteur (tour de guet, falaise) on voit par-dessus les murs, les portes et les falaises ; les crêtes bloquent toujours
@@ -52,13 +58,14 @@ export class Fog {
   }
 
   polygon(vx, vy, aim, cone, high, gateKey, rad = 0) {
-    const segs = this.occluders(vx, vy, high, gateKey);
+    const segs = this.occluders(vx, vy, high, gateKey, rad);
     const inRoom = (r) => vx > r[0] && vx < r[2] && vy > r[1] && vy < r[3];
     if (this.nRays !== RAYS) this.buildDirs();
-    const pts = new Float32Array(RAYS * 2);
+    const dirs = rad && !cone ? this.dirsSmall : this.dirs, NR_ = dirs.length;
+    const pts = new Float32Array(NR_ * 2);
     let minx = vx, maxx = vx, miny = vy, maxy = vy;
-    for (let i = 0; i < RAYS; i++) {
-      const [a, dx, dy] = this.dirs[i];
+    for (let i = 0; i < NR_; i++) {
+      const [a, dx, dy] = dirs[i];
       const hb = (high ? HIGH_BONUS : 1) * this.visionMul, CR = CONE_RANGE * hb, NR = rad || NEAR_RANGE * (high ? 1.6 : 1);
       let range = NR;
       if (cone) {
@@ -96,7 +103,8 @@ export class Fog {
     this.polys = viewers.map((v) => {
       seen.add(v.id);
       // le polygone n'est recalculé que si l'observateur a bougé / tourné, ou si une porte a changé d'état
-      const key = `${Math.round(v.x / 3)},${Math.round(v.y / 3)},${v.cone ? Math.round(v.aim / 0.03) : 'n'},${v.high ? 1 : 0},${gateKey},${this.visionMul}`;
+      const q = v.rad ? 10 : 3; // les soldats (rayon fixe, bords flous) n'ont pas besoin d'un recalcul à chaque pixel
+      const key = `${Math.round(v.x / q)},${Math.round(v.y / q)},${v.cone ? Math.round(v.aim / 0.03) : 'n'},${v.high ? 1 : 0},${gateKey},${this.visionMul},${v.rad || 0}`;
       let c = this.cache.get(v.id);
       if (!c || c.key !== key) { c = { key, ...this.polygon(v.x, v.y, v.aim, v.cone, v.high, gateKey, v.rad || 0) }; this.cache.set(v.id, c); }
       return { v, pts: c.pts, bb: c.bb };
@@ -105,6 +113,7 @@ export class Fog {
   }
 
   visible(x, y) {
+    if (this.off) return true; // cheat : brouillard désactivé
     for (const { pts, bb } of this.polys) {
       if (x < bb[0] || x > bb[2] || y < bb[1] || y > bb[3]) continue;
       let inside = false;
@@ -120,6 +129,7 @@ export class Fog {
 
   // dessine le voile sur le canvas principal. vw/vh : taille écran en pixels CSS
   draw(ctx, vw, vh, zoom, camX, camY, shakeX, shakeY) {
+    if (this.off) return;
     const c = this.c;
     const W = Math.ceil(vw * FOG_SCALE), H = Math.ceil(vh * FOG_SCALE);
     if (this.canvas.width !== W || this.canvas.height !== H) { this.canvas.width = W; this.canvas.height = H; }
@@ -131,7 +141,10 @@ export class Fog {
     c.globalCompositeOperation = 'destination-out';
     const k = FOG_SCALE * zoom;
     c.setTransform(k, 0, 0, k, FOG_SCALE * (vw / 2 + shakeX) - camX * k, FOG_SCALE * (vh / 2 + shakeY) - camY * k);
-    for (const { v, pts } of this.polys) {
+    // partie du monde à l'écran : les polygones hors champ ne sont pas dessinés
+    const hw = vw / 2 / zoom + 40, hh = vh / 2 / zoom + 40;
+    for (const { v, pts, bb } of this.polys) {
+      if (bb[2] < camX - hw || bb[0] > camX + hw || bb[3] < camY - hh || bb[1] > camY + hh) continue;
       const vr = v.rad ? v.rad * 1.15 : CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul;
       const g = c.createRadialGradient(v.x, v.y, 0, v.x, v.y, vr);
       g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');

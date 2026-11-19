@@ -38,6 +38,7 @@
     <button id="joinBtn" class="big">Rejoindre l'équipe</button>
     <div id="online"></div>
   </div>
+  <div id="menuTeam" class="menu-side"></div>
 </div>
 
 <!-- ===================== LOBBY ===================== -->
@@ -85,7 +86,7 @@
   <div id="special" class="hidden"></div>
   <div id="rts" class="hidden"></div>
   <button id="talBtn">Talents (Tab)</button>
-  <button id="newCharBtn" title="Retour au menu, nouveau personnage niveau 1">Changer de personnage</button>
+  <button id="escBtn" title="Menu (Échap)">☰ Menu (Échap)</button>
   <div id="chatlog"></div>
   <input id="chatin" class="hidden" maxlength="120" placeholder="Message à l'équipe… (Entrée)">
   <div id="downmsg" class="hidden"></div>
@@ -109,6 +110,39 @@
     <p class="hint">Les points de recherche sont communs à toute l'équipe : chaque larve étudiée (tuée) en rapporte, une tour détruite rapporte un bonus.</p>
     <div id="shopList"></div>
     <button id="shopClose" class="big">Fermer (E)</button>
+  </div>
+</div>
+
+<!-- ===================== MENU ÉCHAP ===================== -->
+<div id="escMenu" class="modal hidden">
+  <div class="modal-box esc-box">
+    <h2>Menu</h2>
+    <p class="hint">La partie continue pendant que ce menu est ouvert.</p>
+    <button id="escResume" class="big">Reprendre (Échap)</button>
+    <div class="esc-sec">
+      <b>Qualité graphique</b>
+      <div class="esc-row" id="escQual">
+        <button data-q="auto">Auto</button><button data-q="haute">Haute</button><button data-q="moyenne">Moyenne</button><button data-q="basse">Basse</button>
+      </div>
+    </div>
+    <div class="esc-sec">
+      <button id="escChar" class="esc-wide">Changer de personnage</button>
+      <small class="hint">Retour au choix de classe : vous recommencerez au niveau 1.</small>
+    </div>
+    <div class="esc-sec hidden" id="escAdmin">
+      <button id="escCheats" class="esc-wide cheat">🛠️ Cheats (admin)</button>
+      <div id="cheatPanel" class="hidden">
+        <div class="esc-row cheats">
+          <button data-c="xp">Expérience infinie</button>
+          <button data-c="money">Argent infini</button>
+          <button data-c="god">Invincibilité</button>
+          <button data-c="hide">Inciblable</button>
+          <button data-c="fog">Sans brouillard</button>
+        </div>
+        <b>Vitesse de déplacement</b>
+        <div class="esc-row" id="cheatSpd"><button data-s="1">x1</button><button data-s="2">x2</button><button data-s="3">x3</button><button data-s="4">x4</button><button data-s="5">x5</button></div>
+      </div>
+    </div>
   </div>
 </div>
 

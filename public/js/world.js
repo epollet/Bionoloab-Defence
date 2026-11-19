@@ -135,7 +135,8 @@ export class World {
     const balc = map.balconies || [];
     for (let y = y0 + h; y < y1 - h; y += 40) {
       const yb = Math.min(y + 40, y1 - h);
-      add(x0, y, x0, yb, 'side');
+      const od = map.office && map.office.door;
+      if (!(od && yb > od[0] && y < od[1])) add(x0, y, x0, yb, 'side'); // passage vers le bureau du gérant
       if (!balc.some(([a, b]) => yb > a && y < b)) add(x1, y, x1, yb, 'side'); // ouvertures vers les balcons
     }
     add(x0 - h, y1, dl, y1, 'south');
@@ -306,7 +307,12 @@ export class World {
     return [x, y];
   }
   insideShop(x, y) { const r = this.m.shopRect; return !!r && x > r[0] && x < r[2] && y > r[1] && y < r[3]; }
-  insideLab(x, y) { const [x0, y0, x1, y1] = this.m.labRect; return x > x0 && x < x1 && y > y0 && y < y1; }
+  insideLab(x, y) {
+    const [x0, y0, x1, y1] = this.m.labRect;
+    if (x > x0 && x < x1 && y > y0 && y < y1) return true;
+    const o = this.m.office && this.m.office.rect;
+    return !!o && x > o[0] && x < o[2] && y > o[1] && y < o[3];
+  }
 
   // ------------------------------------------------------------------ sol
   drawGroundDetails(view, now) {
@@ -332,6 +338,20 @@ export class World {
     this.drawShopFloor();
     const [x0, y0, x1, y1] = this.m.labRect;
     ctx.fillStyle = this.P.floor || '#ccc'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
+    // aile du gérant : parquet + tapis
+    if (this.m.office) {
+      const [ox0, oy0, ox1, oy1] = this.m.office.rect;
+      ctx.fillStyle = '#8a6440'; ctx.fillRect(ox0, oy0, ox1 - ox0 + 2, oy1 - oy0);
+      ctx.strokeStyle = 'rgba(60,35,15,.35)'; ctx.lineWidth = 2;
+      for (let y = oy0 + 18; y < oy1; y += 18) { ctx.beginPath(); ctx.moveTo(ox0, y); ctx.lineTo(ox1, y); ctx.stroke(); }
+      for (let y = oy0, r = 0; y < oy1; y += 18, r++) for (let x = ox0 + (r % 3) * 37; x < ox1; x += 110) { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x, y + 18); ctx.stroke(); }
+      const [sx, sy] = this.m.office.seat;
+      ctx.fillStyle = '#7a1f2b'; ctx.fillRect(sx - 120, sy - 95, 240, 150);
+      ctx.strokeStyle = '#d9b44a'; ctx.lineWidth = 4; ctx.strokeRect(sx - 112, sy - 87, 224, 134);
+      // seuil entre le labo et le bureau
+      const [d0, d1] = this.m.office.door;
+      ctx.fillStyle = '#5c6b6d'; ctx.fillRect(ox1 - 10, d0, 20, d1 - d0);
+    }
     ctx.fillStyle = 'rgba(255,240,210,.12)'; ctx.fillRect(x0, y0, x1 - x0, y1 - y0);
     // coin cuisine : carrelage damier
     ctx.save(); ctx.beginPath(); ctx.rect(x0, y0, 380, 300); ctx.clip();
