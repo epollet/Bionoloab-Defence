@@ -18,3 +18,18 @@ Niveau gameplay, zqsd pour avancer, clics pour action et éventuellement 1, 2, 3
 La vie est difficile à récup, d'ou la classe de soins, mais en rentrant au labo, on peut se restaurer chez le chef olivier pour reprendre de la vie
 
 ===========================================================================
+
+Les portes ne s'ouvrent pas sur le chein des soldats du manager
+La touche S fait s'arréter les soldats mais c'est aussi le controle de la caméra vers le sud, il faut soit le retirer soit le remplacer
+Il faudrait qu'au démarrage, les joueurs voient, en paralléle de leur sélection de personnage, qui est en jeu et ce qu'ils ont choisi
+Le second skill du flame thrower devrait ^tre plutot une sorte de coktail molotov
+L'attauqe principale du cryo et du pyro devraient avoir une belle animation de glace et de flamme
+J'aimerais un menu échap qui permet de revenir à la sélection de personnage (on y bouge l'option) et qui permet aussi de choisir sa qualité graphique
+J'aimerais que le premier joueur host (premier joueur sur la machine du serveur), soit un admin. Cet admin aura une option "Cheats" dans son menu echap qui ouvre donc le menu cheat.
+Le menu cheat permet d'activer l'exp infini (on est full xp), l'argent infini (on peut tout acheter), l'invincibilité (on ne subit pas de dégat), inciblabilité (les énemis ne nous voient pas), désactivation du brouillard de guerre et speed x2, 3, 4, 5 au choix
+
+=========================================================================
+
+Il faudrait que si le joueur rafraichit la page ou se retrouve pour une quelconque raison sorti de la partie, qu'il puisse se reconnecter directement dans la partie là où il en était tant que la partie est en cours
+Il faudrait que le curseur soit trés voyant, il est actuellement difficile de savoir dans quelle direction on s'oriente actuellement. Je propose que le curseur soit multicolor changeant, un peu plus gros, et d'ajouter autour du joueur, une sorte de chevron qui montre la direction dans laquelle il s'oriente
+Il faut rajouter l'option vol au cheats (passe a travers tout)
