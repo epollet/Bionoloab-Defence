@@ -70,12 +70,14 @@ export class World {
   drawBox(b, face, top, rim, alpha = 1) {
     const ctx = this.G.ctx;
     ctx.globalAlpha = alpha;
+    const K = this.tk || 1, y0 = this.ty0 || 0;
+    const base = K === 1 ? b.base : b.base.map(([x, y]) => [x, y0 + (y - y0) * K]);
     for (let i = 0; i < 4; i++) {
-      const p = b.base[i], q = b.base[(i + 1) % 4];
+      const p = base[i], q = base[(i + 1) % 4];
       ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.lineTo(q[0], q[1] - b.hgt); ctx.lineTo(p[0], p[1] - b.hgt); ctx.closePath();
       for (const f of face) { ctx.fillStyle = f; ctx.fill(); }
     }
-    ctx.beginPath(); b.top.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    ctx.beginPath(); base.forEach(([x, y], i) => (i ? ctx.lineTo(x, y - b.hgt) : ctx.moveTo(x, y - b.hgt))); ctx.closePath();
     for (const f of top) { ctx.fillStyle = f; ctx.fill(); }
     if (rim) { ctx.strokeStyle = rim; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.globalAlpha = 1;

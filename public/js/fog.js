@@ -128,7 +128,7 @@ export class Fog {
   }
 
   // dessine le voile sur le canvas principal. vw/vh : taille écran en pixels CSS
-  draw(ctx, vw, vh, zoom, camX, camY, shakeX, shakeY) {
+  draw(ctx, vw, vh, zoom, camX, camY, shakeX, shakeY, tilt = 1) {
     if (this.off) return;
     const c = this.c;
     const W = Math.ceil(vw * FOG_SCALE), H = Math.ceil(vh * FOG_SCALE);
@@ -140,9 +140,9 @@ export class Fog {
     c.fillRect(0, 0, W, H);
     c.globalCompositeOperation = 'destination-out';
     const k = FOG_SCALE * zoom;
-    c.setTransform(k, 0, 0, k, FOG_SCALE * (vw / 2 + shakeX) - camX * k, FOG_SCALE * (vh / 2 + shakeY) - camY * k);
+    c.setTransform(k, 0, 0, k * tilt, FOG_SCALE * (vw / 2 + shakeX) - camX * k, FOG_SCALE * (vh / 2 + shakeY) - camY * k * tilt);
     // partie du monde à l'écran : les polygones hors champ ne sont pas dessinés
-    const hw = vw / 2 / zoom + 40, hh = vh / 2 / zoom + 40;
+    const hw = vw / 2 / zoom + 40, hh = vh / 2 / zoom / tilt + 40;
     for (const { v, pts, bb } of this.polys) {
       if (bb[2] < camX - hw || bb[0] > camX + hw || bb[3] < camY - hh || bb[1] > camY + hh) continue;
       const vr = v.rad ? v.rad * 1.15 : CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul * (v.mul || 1);

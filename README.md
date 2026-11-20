@@ -46,6 +46,7 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 
 ## Le monde
 
+- **Caméra inclinée** : le sol est vu de biais (écrasé à 75 % en hauteur) ; personnages, décors et murs restent droits.
 - **Le Bionolab** est une pièce vue de l'intérieur, avec une porte au sud. On y apparaît au début et on y réapparaît après un K.O. Le **chef Olivier** est derrière son comptoir cuisine : on se soigne en restant près de lui.
 - **Brouillard de guerre** : on voit dans un cône devant soi (vers la souris) et dans un petit cercle autour de soi. La muraille, les murs du labo, les portes fermées et les falaises (vues d'en bas) bloquent la vue. La vision est partagée entre coéquipiers.
 - **Deux murs défensifs** :

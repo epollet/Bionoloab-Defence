@@ -855,6 +855,18 @@ function sendInput(now) {
 
 // ------------------------------------------------------------------ rendu
 let VW = 0, VH = 0, DPR = 1, ZOOM = 1, BASEZOOM = 1;
+// caméra inclinée : le sol est écrasé verticalement (TK < 1), les objets debout restent droits.
+// TMODE : 'g' = repère du sol (écrasé), 'u' = repère « debout » d'un objet posé en ITEM_Y0.
+const TILT = 0.75;
+let TK = TILT, TMODE = 'g', ITEM_Y0 = 0;
+function upright(y0, fn) { // dessine fn() debout, ancré au point de sol d'ordonnée y0 (depuis le repère du sol)
+  if (TK === 1 || TMODE === 'u') return fn();
+  const m = ctx.getTransform();
+  TMODE = 'u'; ITEM_Y0 = y0;
+  if (S.world) { S.world.tk = TK; S.world.ty0 = y0; }
+  ctx.scale(1, 1 / TK); ctx.translate(0, y0 * TK - y0);
+  try { fn(); } finally { ctx.setTransform(m); TMODE = 'g'; if (S.world) S.world.tk = 1; }
+}
 const DEFAULT_ZOOM = 2.1; // dézoom maximal autorisé à la molette
 const MM_SIZE = 210, MM_RANGE = 3400; // minimap locale : taille à l'écran (px) et largeur couverte (unités du monde)
 // ---- qualité graphique : haute / moyenne / basse (auto si les FPS restent bas, F4 pour changer)
@@ -888,7 +900,7 @@ addEventListener('wheel', (e) => {
   S.userZoom = Math.max(DEFAULT_ZOOM, Math.min(3.2, S.userZoom * (e.deltaY > 0 ? 0.92 : 1.08)));
   resize();
 }, { passive: true });
-function screenToWorld(sx, sy) { return { x: (sx - VW / 2) / ZOOM + S.cam.x, y: (sy - VH / 2) / ZOOM + S.cam.y }; }
+function screenToWorld(sx, sy) { return { x: (sx - VW / 2) / ZOOM + S.cam.x, y: (sy - VH / 2) / (ZOOM * TK) + S.cam.y }; }
 
 const PAT = {};
 let mapCanvas = null;
@@ -948,6 +960,7 @@ export function tinted(im, filter) {
   return c;
 }
 function drawSprite(name, x, y, w, opts = {}) {
+  if (TMODE === 'g' && TK !== 1) return upright(y, () => drawSprite(name, x, y, w, opts));
   const im = IMG[name];
   if (!im) { ctx.fillStyle = opts.fallback || '#f0f'; ctx.beginPath(); ctx.arc(x, y - w / 2, w / 2, 0, 7); ctx.fill(); return; }
   const h = w * im.height / im.width;
@@ -1155,7 +1168,8 @@ function renderGroundTile(tx, ty, lv, wet) {
   const mk = () => { const cv_ = document.createElement('canvas'); cv_.width = cv_.height = px; return cv_; };
   const view = [tx * Z, ty * Z, tx * Z + Z, ty * Z + Z];
   const tile = { a: mk(), b: wet ? mk() : null, bytes: px * px * 4 * (wet ? 2 : 1) };
-  const saved = ctx, savedW = S.world.G.ctx;
+  const saved = ctx, savedW = S.world.G.ctx, savedMode = TMODE;
+  TMODE = 'u'; S.world.tk = 1; // tuiles : repère du monde, sans inclinaison
   try {
     for (const [cvs, fns] of wet ? [[tile.a, [groundStaticA]], [tile.b, [groundStaticB]]] : [[tile.a, [groundStaticA, groundStaticB]]]) {
       const c = cvs.getContext('2d');
@@ -1163,12 +1177,12 @@ function renderGroundTile(tx, ty, lv, wet) {
       ctx = c; S.world.G.ctx = c;
       for (const f of fns) f(c, view);
     }
-  } finally { ctx = saved; S.world.G.ctx = savedW; }
+  } finally { ctx = saved; S.world.G.ctx = savedW; TMODE = savedMode; }
   return tile;
 }
 function drawGround(now, view) {
   const m = S.map, Z = GT.size, lv = groundLevel();
-  const x0 = S.cam.x - VW / 2 / ZOOM - 10, y0 = S.cam.y - VH / 2 / ZOOM - 10, x1 = S.cam.x + VW / 2 / ZOOM + 10, y1 = S.cam.y + VH / 2 / ZOOM + 10;
+  const x0 = S.cam.x - VW / 2 / ZOOM - 10, y0 = S.cam.y - VH / 2 / ZOOM / TK - 10, x1 = S.cam.x + VW / 2 / ZOOM + 10, y1 = S.cam.y + VH / 2 / ZOOM / TK + 10;
   const qk = QUAL + lv;
   if (GT.q !== qk) { GT.q = qk; GT.cache.clear(); GT.bytes = 0; }
   const tiles = [];
@@ -1264,7 +1278,7 @@ function render(now) {
     if (S.rts) { S.cam.x = S.rts.cam.x; S.cam.y = S.rts.cam.y; } else { S.cam.x = S.pred.x; S.cam.y = S.pred.y - 20; }
   }
   S.lastFrame = now;
-  const halfW = VW / 2 / ZOOM, halfH = VH / 2 / ZOOM;
+  const halfW = VW / 2 / ZOOM, halfH = VH / 2 / ZOOM / TK;
   S.cam.x = Math.max(halfW, Math.min(m.w - halfW, S.cam.x));
   S.cam.y = Math.max(halfH - 200, Math.min(m.h - halfH + 200, S.cam.y));
   const inView = (x, y, pad = 200) => Math.abs(x - S.cam.x) < halfW + pad && Math.abs(y - S.cam.y) < halfH + pad;
@@ -1291,8 +1305,9 @@ function render(now) {
   const sh = S.shake; S.shake *= 0.88;
   const shx = (Math.random() - .5) * sh, shy = (Math.random() - .5) * sh;
   ctx.translate(VW / 2 + shx, VH / 2 + shy);
-  ctx.scale(ZOOM, ZOOM);
+  ctx.scale(ZOOM, ZOOM * TK);
   ctx.translate(-S.cam.x, -S.cam.y);
+  TMODE = 'g';
   const PF = S.prof; let pt = performance.now(); const mark = (k) => { if (PF) { const n = performance.now(); PF[k] = (PF[k] || 0) + n - pt; pt = n; } };
   mark('debut');
   drawGround(now, view);
@@ -1382,7 +1397,7 @@ function render(now) {
     const w = (DECO_W[k] || DECO_W2[k] || 100) * s, flat = FLAT_DECO.has(k);
     const sw = SWAY[k], sway = sw ? Math.sin(now / sw[0] + x * 0.013) * sw[1] * (0.7 + 0.5 * Math.sin(now / 2300)) : 0;
     const canopy = k === 'deco_tree' || k === 'deco_pine';
-    list.push({ y: flat ? y - 400 : y, f: () => {
+    list.push({ y: flat ? y - 400 : y, by: y, f: () => {
       if (k === 'deco_lilypad') drawSprite(k, x, y + Math.sin(now / 900 + x) * 3, w, { center: true, rot: Math.sin(now / 2000 + y) * 0.15 });
       else if (flat) drawSprite(k, x, y, w, { center: true });
       else if (canopy) { // feuillage translucide si le joueur est caché derrière
@@ -1438,7 +1453,7 @@ function render(now) {
     if (inView(dc, ly1 + 150, 500)) {
       const by = ly1 + 175, pa = [dl - 175, by], pb = [dr + 175, by];
       // guirlande de fanions et panneau, entre deux poteaux (suspendus en hauteur : dessinés au-dessus de ceux qui passent dessous)
-      list.push({ y: by + 90, f: () => {
+      list.push({ y: by + 90, by, f: () => {
         for (const [px_, py_] of [pa, pb]) { ctx.fillStyle = '#6b4a2a'; ctx.fillRect(px_ - 4, py_ - 120, 8, 120); ctx.strokeStyle = '#3d2610'; ctx.lineWidth = 2; ctx.strokeRect(px_ - 4, py_ - 120, 8, 120); }
         const N = 14, sag = 26 + Math.sin(now / 900) * 4;
         const pt = (t) => [pa[0] + (pb[0] - pa[0]) * t, pa[1] - 116 + Math.sin(t * Math.PI) * sag];
@@ -1517,7 +1532,7 @@ function render(now) {
   }
   mark('collecte');
   list.sort((u, v) => u.y - v.y);
-  for (const o of list) o.f();
+  for (const o of list) upright(o.by ?? o.y, o.f);
   mark('objets');
   // coéquipiers dans le labo vus à travers le toit
 
@@ -1579,10 +1594,10 @@ function render(now) {
   mark('ambiance');
   drawTexts(now);
   mark('textes');
-  S.fog.draw(ctx, VW, VH, ZOOM, S.cam.x, S.cam.y, shx, shy);
+  S.fog.draw(ctx, VW, VH, ZOOM, S.cam.x, S.cam.y, shx, shy, TK);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
-  ctx.translate(VW / 2 + shx, VH / 2 + shy); ctx.scale(ZOOM, ZOOM); ctx.translate(-S.cam.x, -S.cam.y);
-  for (const [p, r, x, y, aim] of pdraw) { const col = playerColor(p[0]); const H = 100 * CS(); label(`${p[8] & 16 ? '▲ ' : ''}${r.name}  ·  ${p[7]}`, x, y - H - 16, nameColor(p[0]), 13); }
+  ctx.translate(VW / 2 + shx, VH / 2 + shy); ctx.scale(ZOOM, ZOOM * TK); ctx.translate(-S.cam.x, -S.cam.y);
+  for (const [p, r, x, y, aim] of pdraw) upright(y, () => { const H = 100 * CS(); label(`${p[8] & 16 ? '▲ ' : ''}${r.name}  ·  ${p[7]}`, x, y - H - 16, nameColor(p[0]), 13); });
   mark('brouillard');
   drawPings(now);
   // indicateurs hors écran
@@ -1601,6 +1616,7 @@ function render(now) {
 }
 
 function label(txt, x, y, col = '#fff', size = 15) {
+  if (TMODE === 'g' && TK !== 1) return upright(y, () => label(txt, x, y, col, size));
   ctx.font = `600 ${size}px Fredoka, sans-serif`; ctx.textAlign = 'center';
   ctx.lineWidth = 4; ctx.strokeStyle = 'rgba(0,0,0,.75)'; ctx.strokeText(txt, x, y);
   ctx.fillStyle = col; ctx.fillText(txt, x, y);
@@ -1840,7 +1856,7 @@ function emitStream(kind, x, y, a, w, r) {
 function drawStreams(now) {
   if (!STREAM.length) return;
   let w = 0;
-  const hw = VW / 2 / ZOOM + 80, hh = VH / 2 / ZOOM + 80, cx = S.cam.x, cy = S.cam.y;
+  const hw = VW / 2 / ZOOM + 80, hh = VH / 2 / ZOOM / TK + 80, cx = S.cam.x, cy = S.cam.y;
   const layers = [[], []]; // 0 : fumée / brume (normal), 1 : flammes (additif)
   for (const q of STREAM) {
     const k = (now - q.t0) / q.life;
@@ -1970,7 +1986,7 @@ function drawOffscreen(b, now) {
   for (const p of b.p) {
     if (p[0] === S.you || p[6] === 2) continue;
     const r = S.roster[p[0]]; if (!r) continue;
-    const sx = (p[1] - S.cam.x) * ZOOM, sy = (p[2] - S.cam.y) * ZOOM;
+    const sx = (p[1] - S.cam.x) * ZOOM, sy = (p[2] - S.cam.y) * ZOOM * TK;
     if (Math.abs(sx) < halfW - 20 && Math.abs(sy) < halfH - 20) continue;
     const a = Math.atan2(sy, sx);
     const k = Math.min((halfW - 60) / Math.abs(Math.cos(a) || 1e-6), (halfH - 90) / Math.abs(Math.sin(a) || 1e-6));
@@ -2056,9 +2072,8 @@ function drawAimUI(now) {
   // chevron double autour du joueur (pas en vue stratégique ni à terre)
   const meP = S.lastSnap?.pm.get(S.you);
   if (!S.rts && S.pred && meP && meP[6] === 0) {
-    const wm = screenToWorld(S.mouse.x, S.mouse.y), cy = S.pred.y - 30;
-    const a = Math.atan2(wm.y - cy, wm.x - S.pred.x);
-    const px = (S.pred.x - S.cam.x) * ZOOM + VW / 2, py = (cy - S.cam.y) * ZOOM + VH / 2;
+    const px = (S.pred.x - S.cam.x) * ZOOM + VW / 2, py = (S.pred.y - S.cam.y) * ZOOM * TK + VH / 2 - 30 * ZOOM;
+    const a = Math.atan2(S.mouse.y - py, S.mouse.x - px); // vers le curseur, à l'écran
     const R = Math.max(34, 62 * ZOOM), sz = Math.max(9, 14 * ZOOM);
     ctx.save(); ctx.translate(px, py); ctx.rotate(a);
     for (const [off, c, al] of [[R, col, 1], [R + sz * 0.95, col2, 0.75]]) {
