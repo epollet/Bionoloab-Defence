@@ -37,6 +37,11 @@ export class World {
     for (const s of map.labSegs) this.segs.push([...s, 12]);
     for (const s of map.shopSegs || []) this.segs.push([...s, 12]);
     for (const s of map.ridgeSegs || []) this.segs.push([...s, 30]);
+    for (const s of map.riverSegs || []) this.segs.push(s.length > 4 ? [...s] : [...s, (map.riverHalf || 50) - 8]);
+    for (const b of map.bridges || []) for (const sd of [-1, 1]) { // garde-corps des ponts
+      const nx = -b.dy, ny = b.dx, cx = b.x + nx * b.w * sd, cy = b.y + ny * b.w * sd, hl = b.l / 2;
+      this.segs.push([cx - b.dx * hl, cy - b.dy * hl, cx + b.dx * hl, cy + b.dy * hl, 8]);
+    }
     this.circles = [];
     for (const g of map.gates) { this.circles.push([...g.p1, PILLAR_R], [...g.p2, PILLAR_R]); }
     for (const o of map.obstacles || []) this.circles.push(o);

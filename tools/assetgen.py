@@ -76,7 +76,7 @@ IMAGES = {
     # --- décor
     "deco_rock": ("seen from top-down 3/4 view, a cluster of mossy grey rocks", "sprite", 120),
     "deco_bush": ("seen from directly above, a round lush green bush with a few small yellow flowers", "sprite", 110),
-    "deco_tree": ("seen from directly above, the round canopy of a leafy green tree, dense fully closed canopy with no gaps or holes, trunk and branches hidden under the leaves", "sprite", 200),
+    "deco_tree": ("seen from top-down 3/4 view (slightly from above, mostly side profile), a leafy green deciduous tree with a short sturdy brown trunk and a big round fluffy canopy, whole tree visible from roots to top", "sprite", 200),
     "deco_reeds": ("seen from top-down 3/4 view, a clump of tall green reeds and cattails", "sprite", 110),
     "deco_crate": ("seen from top-down 3/4 view, a wooden supply crate with a biohazard sticker", "sprite", 80),
     "deco_aquarium": ("seen from top-down 3/4 view, a broken fish aquarium tank with water spilled on the ground", "sprite", 110),
@@ -154,7 +154,7 @@ IMAGES["deco_puddle"] = ("seen from directly above, a small shallow muddy water 
 _V = "seen from top-down 3/4 view, "
 IMAGES["deco_fern"] = (_V + "a lush green fern plant with arching fronds", "sprite", 90)
 IMAGES["deco_tallgrass"] = (_V + "a clump of tall wild grass blades with a few seed heads, light and dark green", "sprite", 80)
-IMAGES["deco_pine"] = ("seen from directly above, the round spiky canopy of a dark green pine tree", "sprite", 190)
+IMAGES["deco_pine"] = (_V + "a tall dark green pine tree (conifer) with a short brown trunk, tiered pointy branches, mostly side profile, whole tree visible from roots to top", "sprite", 190)
 IMAGES["deco_berrybush"] = (_V + "a round green bush with clusters of small red and blue berries", "sprite", 100)
 IMAGES["deco_pebbles"] = ("seen from directly above, a small scatter of grey and beige pebbles and small stones on the ground", "sprite", 70)
 IMAGES["deco_lilypad"] = ("seen from directly above, a group of three green water lily pads with one white water lily flower", "sprite", 90)

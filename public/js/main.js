@@ -62,6 +62,10 @@ const S = {
   pred: null, selCls: 'gunner', talentsOpen: false, chatOpen: false, shake: 0,
   lastSnap: null, stats: null, chefState: {}, an: new Map(), corpses: [], seenL: new Set(), world: null, userZoom: 2.1, // vue imposée par défaut (on peut zoomer, pas dézoomer au-delà)
 };
+// couleur des noms : joueurs en jaune, mercenaires en gris ; soldats du labo en bleu (bleu clair si un gérant est là)
+const NAME_PLAYER = '#ffd34d', NAME_MERC = '#b9bec7';
+const nameColor = (id) => (S.roster[id]?.ai ? NAME_MERC : NAME_PLAYER);
+const soldierColor = () => (Object.values(S.roster).some((r) => r.cls === 'manager' && !r.off) ? '#9fd8ff' : '#3f8cff');
 const playerColor = (id) => PCOLORS[(Object.keys(S.roster).indexOf(String(id)) + 8) % 8];
 
 // ------------------------------------------------------------------ menu
@@ -253,7 +257,7 @@ function onMsg(m) {
   }
 }
 const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
-function playerColorByName(n) { const p = Object.values(S.roster).find((r) => r.name === n); return p ? playerColor(p.id) : '#fff'; }
+function playerColorByName(n) { const p = Object.values(S.roster).find((r) => r.name === n); return p ? nameColor(p.id) : '#fff'; }
 
 function setPhase(ph) {
   S.phase = ph;
@@ -264,7 +268,7 @@ function setPhase(ph) {
 }
 function renderLobby() {
   const el = $('lobbyList');
-  el.innerHTML = Object.values(S.roster).map((p) => `<div class="lp"><img src="assets/img/class_${p.cls}.png"><div><b style="color:${playerColor(p.id)}">${esc(p.name)}</b><br><small>${CLASS_INFO[p.cls].name}${p.off ? ' · déconnecté' : ''}</small></div></div>`).join('');
+  el.innerHTML = Object.values(S.roster).map((p) => `<div class="lp"><img src="assets/img/class_${p.cls}.png"><div><b style="color:${nameColor(p.id)}">${esc(p.name)}</b><br><small>${CLASS_INFO[p.cls].name}${p.off ? ' · déconnecté' : ''}</small></div></div>`).join('');
   renderParty();
 }
 
@@ -518,7 +522,7 @@ function renderParty(s = S.lastSnap) {
     const st = p ? p[6] : 0;
     const hp = p ? 100 * p[3] / p[4] : 100;
     const stTxt = st === 1 ? `<div class="st">À TERRE — ${Math.max(0, 60 - (p[11] || 0))} s · réanimation ${Math.round(100 * Math.min(1, p[9]))}%</div>` : st === 2 ? `<div class="st">K.O. (${p[9]} s)</div>` : '';
-    return `<div class="pm ${st === 1 ? 'down' : st === 2 ? 'dead' : ''}"><img src="assets/img/class_${r.cls}.png"><div class="info"><div class="nm" style="color:${playerColor(id)}">${esc(r.name)}${id === S.you ? ' (vous)' : ''} <small>niv ${p ? p[7] : 1}</small></div><div class="bar"><div style="width:${hp}%;background:${hp < 30 ? '#ff5d5d' : ''}"></div></div>${stTxt}</div></div>`;
+    return `<div class="pm ${st === 1 ? 'down' : st === 2 ? 'dead' : ''}"><img src="assets/img/class_${r.cls}.png"><div class="info"><div class="nm" style="color:${nameColor(id)}">${esc(r.name)}${id === S.you ? ' (vous)' : ''} <small>niv ${p ? p[7] : 1}</small></div><div class="bar"><div style="width:${hp}%;background:${hp < 30 ? '#ff5d5d' : ''}"></div></div>${stTxt}</div></div>`;
   }).join('');
 }
 function buildAbilities() {
@@ -657,7 +661,7 @@ function drawUnit(u, x, y, now) {
   const im = IMG[spr];
   if (im) { const w = im.width * H / im.height, bob = moving ? Math.abs(Math.sin(A.ph / 14)) * 3 : 0; drawSprite(spr, x, y - bob, w, { flip: Math.cos(ua) < 0, filter: filt }); }
   if (A.fire && now - A.fire < 80) { ctx.fillStyle = 'rgba(255,230,120,.9)'; ctx.beginPath(); ctx.arc(x + Math.cos(ua) * H * 0.45, y - H * 0.42 + Math.sin(ua) * 8, 5, 0, 7); ctx.fill(); }
-  if (ut === 4) label(u[7] ? 'Garde' : 'Garde (hors poste)', x, y - H - 14, '#9fd8ff', 11);
+  label(ut === 4 ? (u[7] ? 'Garde' : 'Garde (hors poste)') : (S.unitDefs?.[ut]?.name || 'Soldat'), x, y - H - 14, soldierColor(), 11);
   hpBar(x, y - H - 6, 36, uhp / 100, '#7dff8a', 4);
 }
 const RTS_ZMIN = 0.24; // vue stratégique : dézoom maximal par défaut
@@ -914,6 +918,8 @@ function buildMinimap() {
   c.fillStyle = '#2a8fb0'; c.fillRect(m.shoreX * sx, 0, mapCanvas.width, mapCanvas.height);
   c.strokeStyle = '#a07c4c'; c.lineWidth = 3 * DPR; c.lineJoin = 'round';
   for (const pl of [m.trunk, ...m.branches, m.shopPath || []]) { c.beginPath(); pl.forEach(([x, y], i) => i ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy)); c.stroke(); }
+  c.strokeStyle = c.fillStyle = '#2a8fb0'; c.lineWidth = 2.5 * DPR; c.lineCap = 'round';
+  for (const rv of m.rivers || []) { c.beginPath(); rv.pts.forEach(([x, y], i) => (i ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy))); c.stroke(); c.beginPath(); c.arc(rv.pond[0] * sx, rv.pond[1] * sy, rv.pond[2] * sx, 0, 7); c.fill(); }
   c.fillStyle = '#6f6a55';
   for (const q of m.plateaus) { c.beginPath(); q.poly.forEach(([x, y], i) => (i ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy))); c.fill(); }
   c.strokeStyle = '#cfcfcf'; c.lineWidth = 2 * DPR;
@@ -1010,6 +1016,7 @@ function groundStaticB(c, view) { // couche au-dessus de l'eau
   }
   c.globalAlpha = 1;
   if (QUAL !== 'basse') S.world.drawBits(view, 0, QUAL === 'moyenne');
+  drawRivers(c, view);
   S.world.drawPlateaus([view[0] - 300, view[1] - 300, view[2] + 300, view[3] + 400]);
   for (const bm of m.biomes || []) {
     const col = BIOME_TINT[bm.k];
@@ -1023,6 +1030,125 @@ function groundStaticB(c, view) { // couche au-dessus de l'eau
     }
   }
   S.world.drawLabFloor();
+}
+// cours d'eau, étangs et ponts (statiques, rendus dans les tuiles de sol)
+// géométrie d'une rivière (largeur variable) : normales, bords décalés, boîte englobante
+function riverGeo(rv, RH) {
+  if (rv._g) return rv._g;
+  const P = rv.pts, n = P.length, W = rv.w || P.map(() => RH);
+  const N = P.map((_, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)]; const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });
+  const edge = (k, d) => P.map(([x, y], i) => [x + N[i][0] * (W[i] * k + d), y + N[i][1] * (W[i] * k + d)]);
+  const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
+  rv._g = { P, N, W, edge, bb: [Math.min(...xs) - 120, Math.min(...ys) - 120, Math.max(...xs) + 120, Math.max(...ys) + 120] };
+  return rv._g;
+}
+const rhash = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5453; return v - Math.floor(v); };
+function drawRivers(c, view) {
+  const m = S.map, RH = m.riverHalf || 50;
+  for (const rv of m.rivers || []) {
+    const g = riverGeo(rv, RH), [px, py, pr] = rv.pond;
+    if (g.bb[2] < view[0] || g.bb[0] > view[2] || g.bb[3] < view[1] || g.bb[1] > view[3]) continue;
+    // bande d'eau de demi-largeur W*k + d, prolongée par l'étang
+    const band = (k, d) => {
+      const L = g.edge(k, d), R = g.edge(-k, -d);
+      c.beginPath(); L.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
+      for (let i = R.length - 1; i >= 0; i--) c.lineTo(R[i][0], R[i][1]);
+      c.closePath(); c.fill();
+      const rr = pr * (k === 1 ? 1 : k) + d;
+      if (rr > 0) { c.beginPath(); c.ellipse(px, py, rr, rr * 0.85, 0, 0, 7); c.fill(); }
+    };
+    c.fillStyle = 'rgba(60,45,25,.45)'; band(1, 17);                 // ombre de berge
+    c.fillStyle = PAT.tile_sand || '#c9b27a'; band(1, 11);          // sable
+    c.fillStyle = 'rgba(95,72,40,.45)'; band(1, 4);                 // sable mouillé
+    c.fillStyle = PAT.tile_water || '#2a8fb0'; band(1, 0);          // eau
+    c.fillStyle = 'rgba(120,210,235,.22)'; band(1, 0);              // eau peu profonde (bords clairs)
+    c.fillStyle = PAT.tile_water || '#2a8fb0'; band(0.78, 0);
+    c.fillStyle = 'rgba(0,40,90,.24)'; band(0.45, 0);               // chenal profond
+    // liseré d'écume contre les berges
+    c.strokeStyle = 'rgba(235,250,255,.5)'; c.lineWidth = 2.5; c.lineJoin = 'round';
+    for (const sd of [1, -1]) { c.beginPath(); g.edge(sd, -sd * 3).forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y))); c.stroke(); }
+    // galets et touffes posés sur les berges (positions fixes, tirées de l'index)
+    for (let i = 1; i < g.P.length - 1; i++) {
+      for (const sd of [1, -1]) {
+        const h = rhash(i, sd), h2 = rhash(i + 0.5, sd * 3);
+        if (h > 0.62) continue;
+        const off = g.W[i] + 5 + h2 * 9, along = (h - 0.3) * 30;
+        const ax = g.N[i][1], ay = -g.N[i][0]; // tangente
+        const x = g.P[i][0] + g.N[i][0] * off * sd + ax * along, y = g.P[i][1] + g.N[i][1] * off * sd + ay * along;
+        if (x < view[0] - 30 || x > view[2] + 30 || y < view[1] - 30 || y > view[3] + 30) continue;
+        if (h < 0.4) { // galet
+          const r = 4 + h2 * 6;
+          c.fillStyle = 'rgba(40,30,20,.35)'; c.beginPath(); c.ellipse(x + 1.5, y + 2, r, r * 0.7, 0, 0, 7); c.fill();
+          c.fillStyle = h2 > 0.5 ? '#9a968a' : '#857f72'; c.beginPath(); c.ellipse(x, y, r, r * 0.7, h * 3, 0, 7); c.fill();
+          c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.ellipse(x - r * 0.25, y - r * 0.25, r * 0.4, r * 0.25, 0, 0, 7); c.fill();
+        } else { // touffe d'herbe qui déborde sur la berge
+          c.strokeStyle = h2 > 0.5 ? '#4f8a35' : '#3d7a2c'; c.lineWidth = 2; c.lineCap = 'round';
+          for (let b = -2; b <= 2; b++) { c.beginPath(); c.moveTo(x + b * 2, y); c.quadraticCurveTo(x + b * 3, y - 6, x + b * 4.5, y - 10 - Math.abs(b) * -1); c.stroke(); }
+        }
+      }
+    }
+  }
+  for (const b of m.bridges || []) {
+    if (b.x < view[0] - 300 || b.x > view[2] + 300 || b.y < view[1] - 300 || b.y > view[3] + 300) continue;
+    const hl = b.l / 2, w = b.w;
+    c.save(); c.translate(b.x, b.y); c.rotate(Math.atan2(b.dy, b.dx));
+    c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(-hl + 6, -w + 10, b.l, w * 2);              // ombre
+    c.fillStyle = '#8a5a2e'; c.fillRect(-hl, -w, b.l, w * 2);                              // tablier
+    for (let x = -hl; x < hl; x += 17) { c.fillStyle = ((x / 17) | 0) % 2 ? '#a06a38' : '#966232'; c.fillRect(x + 1, -w + 6, 15, w * 2 - 12); }
+    c.strokeStyle = 'rgba(50,28,10,.6)'; c.lineWidth = 2;
+    for (let x = -hl; x <= hl; x += 17) { c.beginPath(); c.moveTo(x, -w + 6); c.lineTo(x, w - 6); c.stroke(); }
+    for (const sd of [-1, 1]) {                                                              // garde-corps
+      c.fillStyle = '#5b3518'; c.fillRect(-hl - 4, sd * w - 7, b.l + 8, 14);
+      c.fillStyle = '#7a4a22'; c.fillRect(-hl - 4, sd * w - 7, b.l + 8, 6);
+      for (let x = -hl; x <= hl + 1; x += b.l / Math.max(2, Math.round(b.l / 70))) { c.fillStyle = '#4a2a10'; c.fillRect(x - 7, sd * w - 9, 14, 18); c.fillStyle = '#8c5a2c'; c.fillRect(x - 5, sd * w - 9, 10, 6); }
+    }
+    c.restore();
+  }
+}
+// courant des rivières : traînées d'écume animées, de la source vers l'étang (masquées sous les ponts)
+const FLOW_LANES = [[-0.62, 0.9, 3, 0.28, [18, 70]], [-0.3, 1.25, 4, 0.4, [34, 90]], [0, 1.5, 5, 0.5, [50, 120]], [0.28, 1.2, 4, 0.4, [28, 80]], [0.6, 0.85, 3, 0.28, [16, 66]]];
+function riverLanes(rv, RH) {
+  if (rv._lanes) return rv._lanes;
+  const g = riverGeo(rv, RH);
+  rv._lanes = FLOW_LANES.map(([o]) => g.edge(o, 0));
+  rv._bb = g.bb;
+  return rv._lanes;
+}
+function drawRiverFlow(now, view) {
+  const m = S.map, RH = m.riverHalf || 50;
+  if (!m.rivers || !m.rivers.length) return;
+  let clipped = false;
+  for (const rv of m.rivers) {
+    const lanes = riverLanes(rv, RH), bb = rv._bb;
+    if (bb[2] < view[0] || bb[0] > view[2] || bb[3] < view[1] || bb[1] > view[3]) continue;
+    if (!clipped) { // tout sauf les tabliers des ponts
+      clipped = true; ctx.save(); ctx.beginPath(); ctx.rect(view[0] - 50, view[1] - 50, view[2] - view[0] + 100, view[3] - view[1] + 100);
+      for (const b of m.bridges || []) {
+        const hl = b.l / 2 + 4, w = b.w + 12, nx = -b.dy, ny = b.dx;
+        ctx.moveTo(b.x - b.dx * hl - nx * w, b.y - b.dy * hl - ny * w); ctx.lineTo(b.x - b.dx * hl + nx * w, b.y - b.dy * hl + ny * w);
+        ctx.lineTo(b.x + b.dx * hl + nx * w, b.y + b.dy * hl + ny * w); ctx.lineTo(b.x + b.dx * hl - nx * w, b.y + b.dy * hl - ny * w); ctx.closePath();
+      }
+      ctx.clip('evenodd'); ctx.lineCap = 'round'; ctx.lineJoin = 'round';
+    }
+    // reflets sombres/clairs qui ondulent + écume qui file avec le courant
+    FLOW_LANES.forEach(([, sp, lw, al, dash], k) => {
+      const pl = lanes[k];
+      const i0 = Math.max(0, pl.findIndex(([x, y]) => y > view[1] - 200 && y < view[3] + 200 && x > view[0] - 200 && x < view[2] + 200) - 1);
+      if (i0 < 0) return;
+      ctx.beginPath(); let started = false, i = i0;
+      for (; i < pl.length; i++) {
+        const [x, y] = pl[i];
+        if (started && (y < view[1] - 200 || y > view[3] + 200)) { ctx.lineTo(x, y); break; }
+        if (!started) { ctx.moveTo(x, y); started = true; } else ctx.lineTo(x, y);
+      }
+      ctx.setLineDash(dash);
+      // décalage cumulé depuis la source : le motif reste continu quel que soit le premier point dessiné
+      let off = 0; for (let j = 1; j <= i0; j++) off += Math.hypot(pl[j][0] - pl[j - 1][0], pl[j][1] - pl[j - 1][1]);
+      ctx.lineDashOffset = off - now * 0.06 * sp;
+      ctx.strokeStyle = `rgba(235,250,255,${al * (0.8 + 0.2 * Math.sin(now / 700 + k))})`; ctx.lineWidth = lw; ctx.stroke();
+    });
+  }
+  if (clipped) { ctx.setLineDash([]); ctx.lineDashOffset = 0; ctx.restore(); }
 }
 function renderGroundTile(tx, ty, lv, wet) {
   const Z = GT.size, px = Math.ceil(Z * lv);
@@ -1084,6 +1210,7 @@ function drawGround(now, view) {
     }
   }
   for (const [tx, ty, t] of tiles) if (t && t.b) ctx.drawImage(t.b, tx * Z, ty * Z, Z + 0.5, Z + 0.5);
+  if (QUAL !== 'basse') drawRiverFlow(now, [x0, y0, x1, y1]);
   // décalques (dynamiques)
   for (const d of S.decals) {
     const a = 1 - (now - d.t0) / 20000;
@@ -1106,9 +1233,9 @@ function drawGround(now, view) {
 const BIOME_TINT = { foret: '8,40,20,0.34', marais: '55,70,25,0.32', rocailles: '120,112,95,0.34', lande: '160,135,70,0.26', dunes: '215,195,130,0.42' };
 const BIOME_NAME = { prairie: 'Prairie du Bionolab', foret: 'Forêt des Pins', marais: 'Marais Brumeux', rocailles: 'Rocailles', lande: 'Lande Sèche', dunes: 'Dunes du Rivage' };
 function biomeAt(x) { for (const b of S.map?.biomes || []) if (x < b.x1) return b.k; return 'dunes'; }
-const DECO_W2 = { deco_fern: 90, deco_tallgrass: 80, deco_pine: 190, deco_berrybush: 100, deco_pebbles: 70, deco_lilypad: 90, deco_coral: 90, deco_driftwood: 120, deco_leaves: 90, deco_clover: 80, deco_bench: 110, deco_lamp: 50, deco_planter: 110 };
+const DECO_W2 = { deco_fern: 90, deco_tallgrass: 80, deco_pine: 150, deco_berrybush: 100, deco_pebbles: 70, deco_lilypad: 90, deco_coral: 90, deco_driftwood: 120, deco_leaves: 90, deco_clover: 80, deco_bench: 110, deco_lamp: 50, deco_planter: 110 };
 const SWAY = { deco_tree: [1300, 0.02], deco_pine: [1500, 0.015], deco_reeds: [700, 0.06], deco_tallgrass: [600, 0.07], deco_fern: [900, 0.04], deco_bush: [1100, 0.02], deco_berrybush: [1100, 0.02], deco_flowers: [800, 0.03] };
-const DECO_W = { deco_tree: 180, deco_crate: 64, deco_flowers: 80, deco_log: 130, deco_mushrooms: 60, deco_stump: 80, deco_barrel: 52, deco_signpost: 90, deco_puddle: 110, deco_reeds: 100, deco_bush: 100, deco_rock: 100, deco_aquarium: 100 };
+const DECO_W = { deco_tree: 200, deco_crate: 64, deco_flowers: 80, deco_log: 130, deco_mushrooms: 60, deco_stump: 80, deco_barrel: 52, deco_signpost: 90, deco_puddle: 110, deco_reeds: 100, deco_bush: 100, deco_rock: 100, deco_aquarium: 100 };
 const FLAT_DECO = new Set(['deco_puddle', 'deco_flowers', 'deco_pebbles', 'deco_leaves', 'deco_clover', 'deco_lilypad']);
 // secteur (0 = droite, sens horaire) -> [suffixe du sprite, miroir]
 const DIRMAP = [['', false], ['_frontright', false], ['_front', false], ['_frontright', true], ['', true], ['_backright', true], ['_back', false], ['_backright', false]];
@@ -1255,10 +1382,14 @@ function render(now) {
     const w = (DECO_W[k] || DECO_W2[k] || 100) * s, flat = FLAT_DECO.has(k);
     const sw = SWAY[k], sway = sw ? Math.sin(now / sw[0] + x * 0.013) * sw[1] * (0.7 + 0.5 * Math.sin(now / 2300)) : 0;
     const canopy = k === 'deco_tree' || k === 'deco_pine';
-    list.push({ y: flat ? y - 400 : canopy ? y + w * 0.25 : y, f: () => {
+    list.push({ y: flat ? y - 400 : y, f: () => {
       if (k === 'deco_lilypad') drawSprite(k, x, y + Math.sin(now / 900 + x) * 3, w, { center: true, rot: Math.sin(now / 2000 + y) * 0.15 });
       else if (flat) drawSprite(k, x, y, w, { center: true });
-      else drawSprite(k, x, y + (canopy ? w * 0.4 : 0), w, { rot: sway || undefined });
+      else if (canopy) { // feuillage translucide si le joueur est caché derrière
+        const lp = S.pred, h = w * IMG[k].height / IMG[k].width;
+        const hid = lp && lp.y < y - 4 && lp.y > y - h * 0.95 && Math.abs(lp.x - x) < w * 0.45;
+        drawSprite(k, x, y + 6, w, { rot: sway || undefined, alpha: hid ? 0.45 : undefined });
+      } else drawSprite(k, x, y, w, { rot: sway || undefined });
       if (k === 'deco_lamp') {
         const g = ctx.createRadialGradient(x, y - 102, 4, x, y - 102, 70);
         g.addColorStop(0, `rgba(255,245,200,${0.35 + Math.sin(now / 400 + x) * 0.05})`); g.addColorStop(1, 'rgba(255,245,200,0)');
@@ -1451,7 +1582,7 @@ function render(now) {
   S.fog.draw(ctx, VW, VH, ZOOM, S.cam.x, S.cam.y, shx, shy);
   ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
   ctx.translate(VW / 2 + shx, VH / 2 + shy); ctx.scale(ZOOM, ZOOM); ctx.translate(-S.cam.x, -S.cam.y);
-  for (const [p, r, x, y, aim] of pdraw) { const col = playerColor(p[0]); const H = 100 * CS(); label(`${p[8] & 16 ? '▲ ' : ''}${r.name}  ·  ${p[7]}`, x, y - H - 16, col, 13); }
+  for (const [p, r, x, y, aim] of pdraw) { const col = playerColor(p[0]); const H = 100 * CS(); label(`${p[8] & 16 ? '▲ ' : ''}${r.name}  ·  ${p[7]}`, x, y - H - 16, nameColor(p[0]), 13); }
   mark('brouillard');
   drawPings(now);
   // indicateurs hors écran
@@ -1627,7 +1758,7 @@ function drawPlayer(p, r, x, y, aim, now, ghost = false) {
     // étoiles qui tournent
     for (let k = 0; k < 3; k++) { const a_ = now / 300 + k * 2.09; label('✦', x + Math.cos(a_) * 18, y - H * 0.45 + Math.sin(a_) * 6, '#ffe14d', 12); }
     label('À L\'AIDE !', x, y - H * 0.75 - Math.abs(Math.sin(now / 200)) * 8, '#ff8080', 16);
-    label(r.name, x, y + 34, col, 13);
+    label(r.name, x, y + 34, nameColor(id), 13);
     return;
   }
   // choix de la pose
@@ -1821,7 +1952,7 @@ function drawPings(now) {
     ctx.strokeStyle = col; ctx.lineWidth = 4; ctx.globalAlpha = 1 - k;
     ctx.beginPath(); ctx.arc(p.x, p.y, 20 + 60 * k, 0, 7); ctx.stroke(); ctx.globalAlpha = 1;
     ctx.fillStyle = col; ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(p.x - 14, p.y - 34); ctx.lineTo(p.x + 14, p.y - 34); ctx.fill();
-    label(S.roster[p.id]?.name || '', p.x, p.y - 42, col, 14);
+    label(S.roster[p.id]?.name || '', p.x, p.y - 42, nameColor(p.id), 14);
   }
 }
 function drawTexts(now) {
@@ -1853,7 +1984,7 @@ function drawOffscreen(b, now) {
     if (IMG['class_' + r.cls]) { const im = IMG['class_' + r.cls]; const h = 34, w = h * im.width / im.height; ctx.drawImage(im, -4 - w / 2, -h / 2, w, h); }
     ctx.restore();
     const d = Math.round(Math.hypot(p[1] - S.cam.x, p[2] - S.cam.y) / 100);
-    label(`${r.name}${down ? ' À TERRE' : ''} · ${d * 10} m`, x, y + 38, down ? '#ff8080' : col, 13);
+    label(`${r.name}${down ? ' À TERRE' : ''} · ${d * 10} m`, x, y + 38, down ? '#ff8080' : nameColor(p[0]), 13);
   }
 }
 function drawMinimap(b, now) {

@@ -36,6 +36,9 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 - Une larve près d'une porte encore debout s'attaque d'abord à la porte plutôt qu'aux joueurs, gardes ou tourelles qui sont derrière. Les crachats et les zones des tirs ennemis endommagent aussi les portes et le labo.
 - Tuer des larves fait monter la **menace**, et le temps aussi. Avec elle viennent des larves plus nombreuses et plus fortes : 1dpf, puis 3dpf et 5dpf. Ensuite arrivent les mutations : cracheuses au niveau 6, brutes au niveau 8, artilleuses au niveau 10.
 - **5 crêtes rocheuses** barrent la carte de haut en bas. Le seul passage est la brèche du chemin, gardée par **2 tours zebrafish** : 10 tours au total. Chaque tour détruite fait monter la menace. Tant qu'il en reste une, la **Reine Larve** dans la mer est invulnérable. La tuer donne la victoire.
+- **Apparition des larves** : elles sortent de la mer près de la Reine Larve, ou surgissent sur le chemin uniquement dans la zone que l'équipe n'a jamais atteinte (environ 1600 u. devant le joueur le plus avancé, jamais à moins de 1400 u. d'un joueur). Seule la vague du début est déjà en route sur le chemin.
+- **Cours d'eau** : jusqu'à 3 rivières partent d'un bord de la carte et finissent dans un étang. Leur largeur varie, l'eau s'écoule vers l'étang et les berges sont bordées de sable, de galets, de roseaux et de fougères. On ne peut pas les traverser à pied, sauf par le **pont en bois** posé sur toute la largeur d'eau là où le chemin les croise.
+- **Noms** : joueurs en jaune, mercenaires en gris, soldats du labo (gardes et soldats du Gérant) en bleu, bleu clair quand un Gérant est connecté.
 - L'XP est partagée par tous les joueurs à proximité. Chaque niveau donne 1 point de talent (niveau 30 max). L'arbre de talents (Tab) rappelle en haut les deux sorts de base de la classe (clic gauche et clic droit), puis propose les techniques, la puissance, l'endurance et une colonne **Cadence & vue** commune à toutes les classes (+10 % de vitesse d'attaque, +12 % de portée de vue par rang).
 - À terre, on a **60 s** pour être relevé par un allié. Dès 30 s, on peut retourner au labo (touche **R**). À 60 s, le retour est automatique.
 - Les arbres, rochers, buissons, caisses, tours et autres obstacles bloquent le passage. Les fougères, les herbes et les fleurs ne bloquent pas.
@@ -69,7 +72,7 @@ Les **points de recherche** 🧪 sont **communs** à toute l'équipe. Chaque lar
 | Gardes vétérans (3 niv.) | +35 % de dégâts et +20 % de cadence par niveau | 150 / 300 / 500 |
 | Glu sur le chemin (3 niv.) | 2 flaques par niveau, au-delà du mur extérieur, qui ralentissent fortement les larves | 100 / 200 / 350 |
 | Longue-vue (3 niv.) | +15 % de portée de vue pour toute l'équipe par niveau (la caméra recule d'autant) | 120 / 240 / 400 |
-| Mercenaire (jusqu'à 4) | Un allié contrôlé par le serveur qui avance sur le chemin jusqu'à la prochaine tour ennemie encore debout, combat et revient se soigner au comptoir | 250 / 350 / 450 / 550 |
+| Mercenaire (jusqu'à 4) | Un allié contrôlé par le serveur qui avance sur le chemin jusqu'à la prochaine tour ennemie encore debout, combat et revient se soigner au comptoir. Sans larve à portée, ils attaquent la tour ennemie la plus proche. Ils relèvent les joueurs à terre ; le Biomédic soigne les blessés (sérum, zone de soin, bulle, soin de groupe) | 250 / 350 / 450 / 550 |
 
 ## Classes
 

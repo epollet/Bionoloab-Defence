@@ -66,8 +66,6 @@ VENDOR = (SHOP_C[0] + 120, SHOP_C[1] - 45)      # devant et à droite du comptoi
 VENDOR_R = 230
 SHOP_INTERIOR = [
     ("int_counter", SHOP_C[0] + 20, SHOP_C[1] - 85, 150, (-70, -4, 70, -4)),
-    ("deco_crate", SHOP_C[0] - 170, SHOP_C[1] - 95, 62, None),
-    ("deco_crate", SHOP_C[0] - 120, SHOP_C[1] - 115, 56, None),
     ("deco_barrel", SHOP_C[0] + 190, SHOP_C[1] + 75, 46, None),
     ("deco_barrel", SHOP_C[0] - 190, SHOP_C[1] + 75, 46, None),
 ]
@@ -158,6 +156,8 @@ GUARD_RESPAWN = 90
 INITIAL_LARVAE = 80
 SPAWN_GAP_START = 140  # points de route (~40 u. chacun) entre le mur extérieur et les larves au début
 SPAWN_GRACE = 120      # durée (s) pendant laquelle les larves n'apparaissent que loin
+SPAWN_AHEAD = 40       # points de route (~1600 u.) entre le joueur le plus avancé et les larves qui surgissent
+SPAWN_SAFE = 1400      # distance minimale entre une larve qui surgit et un joueur
 RIDGE_FRACS = (0.14, 0.32, 0.5, 0.68, 0.86)
 N_RIDGES = 5
 BIOMES = ["prairie", "foret", "marais", "rocailles", "lande", "dunes"]
@@ -191,7 +191,9 @@ GATE_NAMES = ["Nord", "Centre", "Sud", "extérieure"]
 RIDGE_GAP = 150   # demi-largeur de la brèche
 RIDGE_HALF = 30
 # rayon de collision (avant échelle) des éléments de décor qui bloquent le passage
-OBSTACLE_R = {"deco_tree": 38, "deco_pine": 40, "deco_bush": 28, "deco_berrybush": 28, "deco_rock": 30, "deco_crate": 24,
+RIVER_HALF = 50   # demi-largeur d'un cours d'eau
+BRIDGE_W = 92     # demi-largeur d'un pont (garde-corps compris)
+OBSTACLE_R = {"deco_tree": 24, "deco_pine": 20, "deco_bush": 28, "deco_berrybush": 28, "deco_rock": 30, "deco_crate": 24,
               "deco_barrel": 16, "deco_aquarium": 28, "deco_log": 28, "deco_stump": 20, "deco_signpost": 10, "deco_bench": 28,
               "deco_lamp": 10, "deco_planter": 32, "deco_driftwood": 22}
 DOWN_MAX = 60     # temps maximum à terre avant rapatriement automatique
@@ -520,6 +522,90 @@ def gen_map(seed):
     def wall_dist(px, py):
         return min(dist(px, py, *w) for w in wall)
 
+    # cours d'eau : partent d'un bord (nord ou sud), serpentent et finissent dans un étang ; un pont là où le chemin passe
+    rivers, river_segs, bridges, river_pts = [], [], [], []
+    rx_c = sorted([OUTER_X] + [r["x"] for r in ridges] + [SHORE_X - 600])
+    slots = [(a + b) / 2 for a, b in zip(rx_c, rx_c[1:]) if b - a > 1500 and OUTER_X + 800 < (a + b) / 2 < SHORE_X - 1400]
+    rnd.shuffle(slots)
+    for x0r in slots[:3]:
+        top = rnd.random() < 0.5
+        L = rnd.uniform(0.7, 0.86) * H
+        ph, amp = rnd.uniform(0, 6.28), rnd.uniform(140, 260)
+        pw1, pw2 = rnd.uniform(0, 6.28), rnd.uniform(0, 6.28)
+        pts, ws, t = [], [], -80.0
+        while t <= L:
+            y = t if top else H - t
+            pts.append((round(x0r + math.sin(t * 0.0021 + ph) * amp + math.sin(t * 0.0067 + ph * 1.7) * 45), round(y)))
+            # largeur variable : des passages étroits et des élargissements
+            ws.append(round(max(32, min(78, RIVER_HALF * (1 + 0.3 * math.sin(t * 0.0033 + pw1) + 0.14 * math.sin(t * 0.0095 + pw2))))))
+            t += 40
+        # l'étang ne doit pas toucher le chemin ni une tour
+        while len(pts) > 20 and (near_path(*pts[-1], 150 + 170) or any(dist(*pts[-1], *tw) < 330 for tw in towers)):
+            pts.pop()
+            ws.pop()
+        if len(pts) < 20 or any(dist(*q, *tw) < 230 for q in pts for tw in towers):
+            continue
+        pond = (pts[-1][0], pts[-1][1], round(rnd.uniform(140, 175)))
+
+        def water(px, py, pts=pts, ws=ws, pond=pond):
+            """distance signée au bord de l'eau (< 0 = dans l'eau)"""
+            best = 1e9
+            for i in range(len(pts) - 1):
+                (ax, ay), (bx, by) = pts[i], pts[i + 1]
+                if min(ax, bx) - 120 < px < max(ax, bx) + 120 and min(ay, by) - 120 < py < max(ay, by) + 120:
+                    best = min(best, seg_dist(px, py, ax, ay, bx, by) - max(ws[i], ws[i + 1]))
+            return min(best, dist(px, py, pond[0], pond[1]) - pond[2])
+
+        # ponts : on suit le chemin pas à pas ; chaque passage dans l'eau donne un pont, de l'entrée à la sortie
+        my_bridges = []
+        wet_runs, cur, prev_wet = [], [], False
+        for i in range(len(trunk) - 1):
+            (ax, ay), (bx, by) = trunk[i], trunk[i + 1]
+            if abs(ax - x0r) > amp + 400 and abs(bx - x0r) > amp + 400:
+                continue
+            n_ = max(1, int(dist(ax, ay, bx, by) / 6))
+            for k in range(n_):
+                f = k / n_
+                qx, qy = ax + (bx - ax) * f, ay + (by - ay) * f
+                w_ = water(qx, qy) < 14
+                if w_:
+                    cur.append((qx, qy))
+                elif prev_wet:
+                    wet_runs.append(cur)
+                    cur = []
+                prev_wet = w_
+        if cur:
+            wet_runs.append(cur)
+        for run in wet_runs:
+            (ax, ay), (bx, by) = run[0], run[-1]
+            dl = dist(ax, ay, bx, by)
+            if dl < 8:
+                continue
+            dx, dy = (bx - ax) / dl, (by - ay) / dl
+            my_bridges.append({"x": round((ax + bx) / 2), "y": round((ay + by) / 2), "dx": round(dx, 3), "dy": round(dy, 3),
+                               "l": round(min(560, dl + 60)), "w": BRIDGE_W})
+        bridges += my_bridges
+
+        # eau infranchissable, sauf sous les ponts (les garde-corps prennent le relais)
+        def under_bridge(q, hw, my_bridges=my_bridges):
+            for b in my_bridges:
+                hl = b["l"] / 2
+                if seg_dist(q[0], q[1], b["x"] - b["dx"] * hl, b["y"] - b["dy"] * hl, b["x"] + b["dx"] * hl, b["y"] + b["dy"] * hl) < BRIDGE_W + hw - 4:
+                    return True
+            return False
+        gap = [under_bridge(q, ws[i]) for i, q in enumerate(pts)]
+        for i in range(len(pts) - 1):
+            if not gap[i] and not gap[i + 1]:
+                river_segs.append((*pts[i], *pts[i + 1], min(ws[i], ws[i + 1]) - 8))
+        river_pts += [(q[0], q[1], ws[i]) for i, q in enumerate(pts)]
+        rivers.append({"pts": pts, "w": ws, "pond": pond})
+
+    def river_dist(px, py):
+        d = min((dist(px, py, q[0], q[1]) - q[2] + RIVER_HALF for q in river_pts if abs(q[0] - px) < 500 and abs(q[1] - py) < 500), default=1e9)
+        for rv in rivers:
+            d = min(d, dist(px, py, *rv["pond"][:2]) - rv["pond"][2] + RIVER_HALF)
+        return d
+
     # tours de guet : petites plateformes contre les murs, côté joueurs ; un garde tire depuis chacune
     plateaus = []
 
@@ -563,7 +649,7 @@ def gen_map(seed):
         tries += 1
         r = rnd.uniform(150, 240)
         px, py = rnd.uniform(1150, SHORE_X - 450), rnd.uniform(r + 80, H - r - 80)
-        if dist(px, py, *LAB) < 650 + r or office_dist(px, py) < 160 + r or near_path(px, py, r + 140) or wall_dist(px, py) < r + 110 or ridge_dist(px, py) < r + 140:
+        if dist(px, py, *LAB) < 650 + r or office_dist(px, py) < 160 + r or near_path(px, py, r + 140) or wall_dist(px, py) < r + 110 or ridge_dist(px, py) < r + 140 or river_dist(px, py) < r + 150:
             continue
         if any(dist(px, py, *t) < r + 170 for t in towers) or any(dist(px, py, q["c"][0], q["c"][1]) < r + q["r"] + 140 for q in plateaus):
             continue
@@ -585,7 +671,7 @@ def gen_map(seed):
     deco = []
 
     def free(px, py, path_m=170, allow_top=False):
-        if dist(px, py, *LAB) < 720 or office_dist(px, py) < 180 or dist(px, py, *SHOP_C) < 430 or near_path(px, py, path_m) or wall_dist(px, py) < 110 or ridge_dist(px, py) < 100:
+        if dist(px, py, *LAB) < 720 or office_dist(px, py) < 180 or dist(px, py, *SHOP_C) < 430 or near_path(px, py, path_m) or wall_dist(px, py) < 110 or ridge_dist(px, py) < 100 or river_dist(px, py) < RIVER_HALF + 45:
             return False
         if any(dist(px, py, *t) < 170 for t in towers):
             return False
@@ -634,13 +720,13 @@ def gen_map(seed):
             if 0 < px < land_x1 and 0 < py < H and free(px, py, 120, allow_top=True):
                 add(rnd.choice(kinds), px, py)
     # éléments isolés
-    rare = ["deco_crate", "deco_aquarium", "deco_barrel", "deco_signpost"]
+    rare = ["deco_barrel"]
     tries = 0
     while len(deco) < 2600 and tries < 28000:
         tries += 1
         px, py = rnd.uniform(0, land_x1), rnd.uniform(0, H)
         if free(px, py):
-            add(rnd.choice(rare) if rnd.random() < 0.05 else rnd.choice(BIOME_SINGLE[biome_at(px)]), px, py)
+            add(rnd.choice(rare) if rnd.random() < 0.015 else rnd.choice(BIOME_SINGLE[biome_at(px)]), px, py)
     # plage
     for _ in range(150):
         px, py = rnd.uniform(SHORE_X - 480, SHORE_X - 40), rnd.uniform(40, H - 40)
@@ -652,6 +738,31 @@ def gen_map(seed):
         px, py = rnd.uniform(SHORE_X + 120, W - 1100), rnd.uniform(60, H - 60)
         if abs(py - boss_y) > 350 or px < W - 1800:
             add("deco_lilypad", px, py)
+    # berges : roseaux le long des cours d'eau, nénuphars dans les étangs
+    for rv in rivers:
+        ps, wl = rv["pts"], rv["w"]
+        for i in range(1, len(ps) - 1):
+            (ax, ay), (bx, by) = ps[i - 1], ps[i + 1]
+            l_ = dist(ax, ay, bx, by) or 1
+            nx, ny = -(by - ay) / l_, (bx - ax) / l_
+            for side in (-1, 1):
+                r_ = rnd.random()
+                kind, off, smin, smax = (("deco_reeds", 20, 0.6, 0.9) if r_ < 0.22 else ("deco_pebbles", 14, 0.6, 1.0) if r_ < 0.34
+                                         else ("deco_rock", 26, 0.4, 0.6) if r_ < 0.38 else ("deco_fern", 26, 0.6, 0.8) if r_ < 0.43 else (None, 0, 0, 0))
+                if not kind:
+                    continue
+                px, py = ps[i][0] + nx * side * (wl[i] + off), ps[i][1] + ny * side * (wl[i] + off)
+                if not near_path(px, py, BRIDGE_W + 80) and 0 < py < H:
+                    add(kind, px, py, smin, smax)
+        cx_, cy2, pr = rv["pond"]
+        for _ in range(3):
+            a_ = rnd.uniform(0, 6.28)
+            add("deco_lilypad", cx_ + math.cos(a_) * pr * 0.45, cy2 + math.sin(a_) * pr * 0.35, 0.7, 1.0)
+        for _ in range(5):
+            a_ = rnd.uniform(0, 6.28)
+            px, py = cx_ + math.cos(a_) * (pr + 15), cy2 + math.sin(a_) * (pr + 15) * 0.85
+            if not near_path(px, py, 140):
+                add("deco_reeds", px, py, 0.6, 0.9)
     # cour du labo : bancs, lampadaires, jardinières
     x0, y0, x1, y1 = LAB_RECT
     court = [("deco_lamp", x1 + 60, y1 + 70), ("deco_lamp", x0 - 60, y1 + 70), ("deco_lamp", x0 - 60, y0 - 30), ("deco_lamp", x1 + 60, y0 - 30),
@@ -678,11 +789,14 @@ def gen_map(seed):
             obstacles.append((px, py, round(r * sc)))
     for (tx, ty) in towers:
         obstacles.append((tx, ty, 58))
+    for rv in rivers:
+        cx_, cy2, pr = rv["pond"]
+        obstacles.append((cx_, cy2, pr - 22))
     deco += ridge_rocks
     # variations du sol (taches d'herbe, terre, fleurs)
     blotches = [(round(rnd.uniform(0, SHORE_X)), round(rnd.uniform(0, H)), round(rnd.uniform(60, 220)), rnd.randrange(3)) for _ in range(720)]
     return {"w": W, "h": H, "trunk": trunk, "branches": branches, "gates": gates, "towers": towers, "deco": deco,
-            "guards": guards, "wall": wall, "wallSegs": wall_segs, "ridgeSegs": ridge_segs, "ridgeIdx": ridge_idx, "biomes": biomes, "obstacles": obstacles, "plateaus": plateaus, "blotches": blotches, "charScale": CHAR_SCALE, "larvaScale": LARVA_SCALE,
+            "guards": guards, "wall": wall, "wallSegs": wall_segs, "ridgeSegs": ridge_segs, "ridgeIdx": ridge_idx, "rivers": rivers, "riverSegs": river_segs, "bridges": bridges, "riverHalf": RIVER_HALF, "biomes": biomes, "obstacles": obstacles, "plateaus": plateaus, "blotches": blotches, "charScale": CHAR_SCALE, "larvaScale": LARVA_SCALE,
             "lab": LAB, "labR": LAB_R, "chef": CHEF, "healPos": HEAL_POS, "healR": HEAL_R, "labRect": LAB_RECT, "labDoor": LAB_DOOR, "labSegs": lab_segments(),
             "interior": [(k, x, y, w) for (k, x, y, w, _) in INTERIOR],
             "shopPath": shop_path, "office": {"segs": OFFICE_WALLS, "seat": OFFICE_SEAT, "rect": OFF_RECT, "door": OFF_DOOR,
@@ -701,6 +815,16 @@ def point_in_poly(x, y, poly):
             inside = not inside
         j = i
     return inside
+
+
+def bridge_rails(b):
+    """garde-corps d'un pont : deux segments fins de part et d'autre du tablier"""
+    nx, ny, hl = -b["dy"], b["dx"], b["l"] / 2
+    out = []
+    for s in (-1, 1):
+        cx, cy = b["x"] + nx * b["w"] * s, b["y"] + ny * b["w"] * s
+        out.append((round(cx - b["dx"] * hl), round(cy - b["dy"] * hl), round(cx + b["dx"] * hl), round(cy + b["dy"] * hl), 8))
+    return out
 
 
 class Colliders:
@@ -722,6 +846,10 @@ class Colliders:
             self.segs.append((*sg, 12))
         for sg in m["ridgeSegs"]:
             self.segs.append((*sg, RIDGE_HALF))
+        for sg in m.get("riverSegs", ()):
+            self.segs.append(tuple(sg))
+        for b in m.get("bridges", ()):
+            self.segs += bridge_rails(b)
         self.circles = []
         for g in m["gates"]:
             self.circles.append((*g["p1"], PILLAR_R))
@@ -1090,6 +1218,7 @@ class Game:
             return
         self.phase = "play"
         self.t0 = self.time
+        self.front_idx = self.outer_idx
         n = max(1, len(self.players))
         self.boss["max"] = self.boss["hp"] = 45000 * (0.6 + 0.4 * n)
         for t in self.towers:
@@ -2493,8 +2622,12 @@ class Game:
         w = larva_weights(L)
         kinds, weights = list(w), list(w.values())
         route_k = random.randrange(3)
+        self.update_front()
         on_path = random.random() < 0.5
         wp0 = random.randint(0, self.path_spawn_max())
+        rq = self.routes[route_k][wp0]
+        if on_path and not self.spawn_safe(rq[0], rq[1]):
+            on_path = False  # trop près d'un joueur : le groupe sort de la mer à la place
         for _ in range(group):
             k = random.choices(kinds, weights)[0]
             if on_path:
@@ -2502,11 +2635,38 @@ class Game:
             else:
                 self.spawn_larva(k, route_k)
 
+    def update_front(self):
+        """mémorise la progression de l'équipe vers la mer (index du tronc le plus bas jamais atteint)"""
+        trunk_n = len(self.map["trunk"])
+        r = self.routes[0]
+        front = getattr(self, "front_idx", self.outer_idx)
+        for p in self.players.values():
+            if p.state == "dead" or p.disc_t is not None or p.x > SHORE_X:
+                continue
+            best, bd = None, 260.0
+            for i in range(0, min(trunk_n, self.outer_idx + 1), 2):
+                q = r[i]
+                if abs(q[0] - p.x) < bd and abs(q[1] - p.y) < 900:
+                    d = dist(q[0], q[1], p.x, p.y)
+                    if d < bd:
+                        best, bd = i, d
+            if best is None:  # hors du chemin : on se repère à l'abscisse
+                xs = [i for i in range(0, min(trunk_n, self.outer_idx + 1), 2) if r[i][0] <= p.x + 1]
+                best = min(xs) if xs and p.x > OUTER_X else None
+            if best is not None and best < front:
+                front = best
+        self.front_idx = front
+
     def path_spawn_max(self):
         """index de route le plus proche du mur extérieur où une larve peut surgir :
-        loin au début (≈ 1 min de marche), plus près ensuite"""
+        loin au début (≈ 1 min de marche), puis seulement devant la zone déjà atteinte par l'équipe"""
         gap = SPAWN_GAP_START if self.time - self.t0 < SPAWN_GRACE else 15
-        return max(1, self.outer_idx - gap)
+        lim = self.outer_idx - gap
+        lim = min(lim, getattr(self, "front_idx", self.outer_idx) - SPAWN_AHEAD)
+        return max(1, lim)
+
+    def spawn_safe(self, x, y):
+        return all(p.state == "dead" or dist(p.x, p.y, x, y) > SPAWN_SAFE + 220 for p in self.players.values())  # + dispersion du groupe
 
     def spawn_on_path(self, kind, wp, route_k=None):
         """fait surgir une larve directement sur le chemin (index de waypoint wp, côté mer du mur extérieur)"""
@@ -3005,7 +3165,7 @@ class Game:
             path = self.ally_paths[p.ai_route]
             # front : on avance jusqu'à ~700 px de la prochaine tour ennemie encore debout (jusqu'au rivage s'il n'y en a plus)
             live = [t["x"] for t in self.towers if t["hp"] > 0]
-            front = min(live) - 700 if live else SHORE_X - 500
+            front = min(live) - 500 if live else SHORE_X - 500
             cap = max(self.ally_caps[p.ai_route], max((i for i, q in enumerate(path) if q[0] < front), default=0))
 
             def wpt(i):  # point de passage décalé sur le côté (hors du labo), propre à chaque mercenaire
@@ -3029,6 +3189,21 @@ class Game:
                     d = dist(l.x, l.y, p.x, p.y)
                     if d < bd:
                         tgt, bd = l, d
+            # soutien : relever les alliés à terre ; le Biomédic soigne en priorité les blessés
+            mate = None
+            downs = [q for q in self.players.values() if q is not p and q.state == "down" and dist(q.x, q.y, p.x, p.y) < (900 if p.cls == "healer" else 550)]
+            if downs and (not p.ai_retreat or p.cls == "healer"):
+                mate = min(downs, key=lambda q: dist(q.x, q.y, p.x, p.y))
+            heal_t = None
+            if p.cls == "healer":
+                hurt = [q for q in self.players.values() if q is not p and q.ok() and q.hp < q.max_hp() * 0.9 and dist(q.x, q.y, p.x, p.y) < 750]
+                if hurt:
+                    heal_t = min(hurt, key=lambda q: q.hp / q.max_hp())
+            twr = None
+            if not tgt and not p.ai_retreat and not mate:
+                tws = [t for t in self.towers if t["hp"] > 0 and dist(t["x"], t["y"], p.x, p.y) < 1000]
+                if tws:
+                    twr = min(tws, key=lambda t: dist(t["x"], t["y"], p.x, p.y))
             goal = None
             if p.ai_retreat:
                 if dist(p.x, p.y, *wpt(p.ai_wp)) < 60 and p.ai_wp > 0:
@@ -3045,6 +3220,19 @@ class Game:
                 elif p.ai_wp > cap:  # une tour a été reconstruite / route plus courte : on recule
                     p.ai_wp -= 1
                 goal = wpt(p.ai_wp) if not (tgt and p.cls == "tank") else (tgt.x, tgt.y)
+            if mate:
+                md = dist(mate.x, mate.y, p.x, p.y)
+                if p.cls == "healer" and md < 420:
+                    self.use(p, 4, mate.x, mate.y)  # défibrillateur (si le talent est pris)
+                goal = (mate.x, mate.y) if md > 45 else None  # rester à côté le relève
+            elif heal_t and dist(heal_t.x, heal_t.y, p.x, p.y) > 430:
+                goal = (heal_t.x, heal_t.y)
+            elif twr:
+                # se placer à portée de tir de la tour (au contact pour l'Autoclave), du côté d'où l'on vient
+                td = dist(twr["x"], twr["y"], p.x, p.y) or 1
+                stand = 150 if p.cls == "tank" else 430
+                ux, uy = (p.x - twr["x"]) / td, (p.y - twr["y"]) / td
+                goal = (twr["x"] + ux * stand, twr["y"] + uy * stand) if td > stand + 40 else None
             # blocage : s'il n'a presque pas bougé en 1,5 s alors qu'il a un but, il fait un pas de côté
             cx_, cy_, ct_ = getattr(p, "ai_chk", (p.x, p.y, now))
             if now - ct_ > 1.5:
@@ -3061,10 +3249,25 @@ class Game:
                 if abs(dx) > 18: keys |= 8 if dx > 0 else 2
                 if abs(dy) > 18: keys |= 4 if dy > 0 else 1
             p.keys = keys
-            if tgt and not p.ai_retreat:
+            if heal_t:
+                hf = heal_t.hp / heal_t.max_hp()
+                p.mx, p.my, p.lmb = heal_t.x, heal_t.y - GUN_H * 0.5, True  # sérum sur l'allié
+                if dist(heal_t.x, heal_t.y, p.x, p.y) < 600:
+                    if hf < 0.45:
+                        self.use(p, 3, heal_t.x, heal_t.y)  # bulle
+                    if hf < 0.7:
+                        self.use(p, 1, heal_t.x, heal_t.y)  # zone de soin
+                    if sum(1 for q in self.players.values() if q.ok() and q.hp < q.max_hp() * 0.7 and dist(q.x, q.y, p.x, p.y) < 380) >= 2:
+                        self.use(p, 2, p.x, p.y)  # soin de groupe
+            elif tgt and not p.ai_retreat:
                 p.mx, p.my, p.lmb = tgt.x, tgt.y, True
                 if random.random() < 0.04:
                     self.use(p, random.choice([1, 2, 3, 4]), tgt.x, tgt.y)
+            elif twr:
+                p.mx, p.my = twr["x"], twr["y"] - 30
+                p.lmb = dist(twr["x"], twr["y"], p.x, p.y) < (220 if p.cls == "tank" else 640)
+                if p.lmb and random.random() < 0.04:
+                    self.use(p, random.choice([1, 2, 3, 4]), twr["x"], twr["y"])
             else:
                 p.lmb = False
                 if goal:
@@ -3144,7 +3347,7 @@ class Game:
     # ------------------------------------------------------------------ réseau
     def roster(self):
         return {"t": "roster", "players": [
-            {"id": p.id, "name": p.name, "cls": p.cls, "off": p.disc_t is not None} for p in self.players.values()], "phase": self.phase}
+            {"id": p.id, "name": p.name, "cls": p.cls, "off": p.disc_t is not None, "ai": bool(getattr(p, "ai", False))} for p in self.players.values()], "phase": self.phase}
 
     def snapshot(self):
         now = self.time
@@ -3539,6 +3742,9 @@ def handle_msg(writer, msg):
         if "gate" in msg:
             g = GAME.gates[int(msg["gate"])]
             p.x, p.y = g["x"] + 120, g["y"] + 40
+        if "bridge" in msg and GAME.map.get("bridges"):
+            bd = GAME.map["bridges"][int(msg["bridge"]) % len(GAME.map["bridges"])]
+            p.x, p.y = bd["x"] - bd["dx"] * (bd["l"] / 2 + 60), bd["y"] - bd["dy"] * (bd["l"] / 2 + 60)
         if "lvl" in msg:
             for _ in range(int(msg["lvl"])):
                 GAME.level_up(p, silent=True)
