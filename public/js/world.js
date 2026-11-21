@@ -150,14 +150,20 @@ export class World {
     add(dr, y1, x1 + h, y1, 'south');
     add(dl - 10, y1, dl + 6, y1, 'post', h + 5, LABWALL_H + 14);
     add(dr - 6, y1, dr + 10, y1, 'post', h + 5, LABWALL_H + 14);
+    for (const [a, b] of balc) {
+      const ya = y0 + h + Math.floor((a - y0 - h) / 40) * 40, yb = y0 + h + Math.ceil((b - y0 - h) / 40) * 40; // bords réels de l'ouverture
+      add(x1, ya - 8, x1, ya + 8, 'bpost', h + 5, LABWALL_H + 14);
+      add(x1, Math.min(yb, y1 - h) - 8, x1, Math.min(yb, y1 - h) + 8, 'bpost', h + 5, LABWALL_H + 14);
+    }
     this.labPieces = P;
     this.labDoorOpen = 0;
   }
 
   drawLabPiece(pc) {
     const ctx = this.G.ctx;
-    const face = pc.kind === 'post' ? ['#2f8f86', 'rgba(0,0,0,.15)'] : ['#eef3f3', 'rgba(0,40,40,.12)'];
-    const top = pc.kind === 'post' ? ['#3fb3a8'] : ['#d8e4e6', 'rgba(63,179,168,.25)'];
+    const isPost = pc.kind === 'post' || pc.kind === 'bpost';
+    const face = isPost ? ['#2f8f86', 'rgba(0,0,0,.15)'] : ['#eef3f3', 'rgba(0,40,40,.12)'];
+    const top = isPost ? ['#3fb3a8'] : ['#d8e4e6', 'rgba(63,179,168,.25)'];
     const fade = (pc.kind === 'south' || pc.kind === 'post') ? (this.southFade ?? 1) : 1;
     this.drawBox(pc.b, face, top, 'rgba(20,40,40,.55)', fade);
     ctx.globalAlpha = fade;
@@ -454,14 +460,9 @@ export class World {
       ctx.beginPath(); ctx.moveTo(p3[0], p3[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
     }
     if (wood) {
-      // limons + rampes avec poteaux
+      // limons (les rampes sont dessinées debout, voir railItems)
       ctx.strokeStyle = '#5b3d1f'; ctx.lineWidth = 6;
       ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(e[0], e[1]); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
-      for (const [p, r] of [[a, e], [c, d]]) {
-        ctx.fillStyle = '#4a2f16';
-        for (const t of [0, 0.5, 1]) { const m = L(p, r, t); ctx.fillRect(m[0] - 2.5, m[1] - 20, 5, 20); }
-        ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 4; ctx.beginPath(); ctx.moveTo(p[0], p[1] - 20); ctx.lineTo(r[0], r[1] - 20); ctx.stroke();
-      }
     } else {
       // bordures de pierre + rochers au pied et en haut
       ctx.strokeStyle = '#6f6a62'; ctx.lineWidth = 9;
@@ -491,11 +492,87 @@ export class World {
     ctx.beginPath(); poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
     ctx.fillStyle = this.woodPattern(); ctx.fill();
     ctx.strokeStyle = '#3d2610'; ctx.lineWidth = 4; ctx.stroke();
-    // garde-corps
-    ctx.strokeStyle = '#7a5230'; ctx.lineWidth = 4; ctx.beginPath();
-    for (let k = 0; k < n; k++) { if (q.rampEdges.includes(k)) continue; const p = poly[k], o = poly[(k + 1) % n]; ctx.moveTo(p[0], p[1] - 16); ctx.lineTo(o[0], o[1] - 16); }
-    ctx.stroke();
-    for (const p of poly) { ctx.fillStyle = '#5b3d1f'; ctx.fillRect(p[0] - 3, p[1] - 18, 6, 18); }
+  }
+
+  // garde-corps debout d'une plateforme en bois (tour de guet, balcon) : petits tronçons triés en profondeur
+  railItems(q, list) {
+    const poly = q.poly, n = poly.length;
+    const veil = this.G.decoVeil || 'rgba(0,0,0,0)';
+    const face = ['#7a5230', 'rgba(0,0,0,.15)', veil], top = ['#9a6a3c', veil], pface = ['#4a2f16', 'rgba(0,0,0,.2)', veil], ptop = ['#7a5230', veil];
+    for (let k = 0; k < n; k++) {
+      if (q.rampEdges.includes(k)) continue;
+      const [ax, ay] = poly[k], [bx, by] = poly[(k + 1) % n];
+      const L = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.round(L / 32));
+      for (let i = 0; i < m; i++) {
+        const b = this.box(ax + (bx - ax) * i / m, ay + (by - ay) * i / m, ax + (bx - ax) * (i + 1) / m, ay + (by - ay) * (i + 1) / m, 3, 18);
+        list.push({ y: b.y, f: () => this.drawBox(b, face, top, 'rgba(40,20,5,.5)') });
+      }
+    }
+    for (let k = 0; k < n; k++) {
+      if (q.rampEdges.includes(k) && q.rampEdges.includes((k + n - 1) % n)) continue;
+      const [px, py] = poly[k];
+      const b = this.box(px, py - 5, px, py + 5, 5, 24);
+      list.push({ y: b.y + 0.5, f: () => this.drawBox(b, pface, ptop, 'rgba(30,15,5,.6)') });
+    }
+    // rampes de l'escalier, de chaque côté
+    if (q.ramp) {
+      const [a, , c, d, e] = q.ramp;
+      for (const [p, r] of [[a, e], [c, d]]) {
+        const L = Math.hypot(r[0] - p[0], r[1] - p[1]), m = Math.max(1, Math.round(L / 28));
+        for (let i = 0; i < m; i++) {
+          const b = this.box(p[0] + (r[0] - p[0]) * i / m, p[1] + (r[1] - p[1]) * i / m, p[0] + (r[0] - p[0]) * (i + 1) / m, p[1] + (r[1] - p[1]) * (i + 1) / m, 2.5, 18);
+          list.push({ y: b.y, f: () => this.drawBox(b, face, top, 'rgba(40,20,5,.5)') });
+        }
+        const pb = this.box(r[0], r[1] - 4, r[0], r[1] + 4, 4.5, 22);
+        list.push({ y: pb.y + 0.5, f: () => this.drawBox(pb, pface, ptop, 'rgba(30,15,5,.6)') });
+      }
+    }
+  }
+
+  // toit plat d'un bâtiment, vu depuis l'extérieur (cache l'intérieur) ; dessiné à la hauteur des murs
+  drawRoof(r, hgt, alpha, kind) {
+    if (alpha < 0.02) return;
+    const ctx = this.G.ctx, K = this.tk || 1, y0 = this.ty0 || 0;
+    const [rx0, ry0, rx1, ry1] = r, w = rx1 - rx0, h = ry1 - ry0, M = 14;
+    ctx.save();
+    ctx.globalAlpha = alpha;
+    ctx.transform(1, 0, 0, K, 0, y0 * (1 - K) - hgt); // repère du toit : coordonnées au sol, relevées de la hauteur des murs
+    const shop = kind === 'shop';
+    ctx.fillStyle = shop ? '#8a4a32' : '#93a9ac'; ctx.fillRect(rx0 - M, ry0 - M, w + 2 * M, h + 2 * M);           // acrotère
+    ctx.fillStyle = shop ? '#b9603f' : '#c9d4d5'; ctx.fillRect(rx0 - M + 8, ry0 - M + 8, w + 2 * M - 16, h + 2 * M - 16);
+    ctx.strokeStyle = shop ? 'rgba(90,30,15,.35)' : 'rgba(0,30,30,.08)'; ctx.lineWidth = 2;
+    const step = shop ? 26 : 64;
+    for (let y = ry0 - M + 8 + step; y < ry1 + M - 8; y += step) { ctx.beginPath(); ctx.moveTo(rx0 - M + 8, y); ctx.lineTo(rx1 + M - 8, y); ctx.stroke(); }
+    if (!shop) for (let x = rx0 - M + 8 + step; x < rx1 + M - 8; x += step) { ctx.beginPath(); ctx.moveTo(x, ry0 - M + 8); ctx.lineTo(x, ry1 + M - 8); ctx.stroke(); }
+    ctx.strokeStyle = shop ? '#e8c070' : '#3fb3a8'; ctx.lineWidth = 5; ctx.strokeRect(rx0 - M + 4, ry0 - M + 4, w + 2 * M - 8, h + 2 * M - 8);
+    if (kind === 'lab') {
+      // panneaux solaires (rangée nord)
+      for (let i = 0; i < 6; i++) {
+        const px = rx0 + 40 + i * 120, py = ry0 + 26;
+        if (px + 100 > rx1 - 20) break;
+        ctx.fillStyle = '#1f3a66'; ctx.fillRect(px, py, 100, 60);
+        ctx.strokeStyle = '#9fc4ff'; ctx.lineWidth = 1.5; ctx.strokeRect(px, py, 100, 60);
+        for (let gx = 1; gx < 4; gx++) { ctx.beginPath(); ctx.moveTo(px + gx * 25, py); ctx.lineTo(px + gx * 25, py + 60); ctx.stroke(); }
+        ctx.beginPath(); ctx.moveTo(px, py + 30); ctx.lineTo(px + 100, py + 30); ctx.stroke();
+      }
+      // logo peint
+      const cx = (rx0 + rx1) / 2 + 60, cy = (ry0 + ry1) / 2 + 40;
+      ctx.strokeStyle = 'rgba(42,143,134,.75)'; ctx.lineWidth = 8; ctx.beginPath(); ctx.ellipse(cx, cy, 150, 95, 0, 0, 7); ctx.stroke();
+      this.helix(cx, cy - 18, 150, 46);
+      ctx.fillStyle = 'rgba(42,143,134,.9)'; ctx.font = '700 44px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('BIONOLABS', cx, cy + 56);
+    }
+    // blocs de climatisation et aérations
+    const units = kind === 'lab' ? [[rx0 + 70, ry1 - 110], [rx0 + 190, ry1 - 110], [rx1 - 120, ry0 + 130]] : kind === 'office' ? [[rx0 + 40, ry0 + 40]] : [[rx1 - 90, ry0 + 40]];
+    for (const [ux, uy] of units) {
+      ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.fillRect(ux + 6, uy + 8, 70, 56);
+      ctx.fillStyle = '#e4e9ea'; ctx.fillRect(ux, uy, 70, 56); ctx.strokeStyle = '#6d7f82'; ctx.lineWidth = 2; ctx.strokeRect(ux, uy, 70, 56);
+      ctx.fillStyle = '#2b3436'; ctx.beginPath(); ctx.arc(ux + 35, uy + 28, 19, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#8a9a9c'; ctx.lineWidth = 3;
+      for (let k = 0; k < 3; k++) { const a = k * 2.09 + (performance.now() / 300); ctx.beginPath(); ctx.moveTo(ux + 35, uy + 28); ctx.lineTo(ux + 35 + Math.cos(a) * 16, uy + 28 + Math.sin(a) * 16); ctx.stroke(); }
+    }
+    const vents = kind === 'lab' ? [[rx1 - 60, ry1 - 60], [rx1 - 110, ry1 - 60], [rx0 + 330, ry1 - 80]] : [[rx0 + 30, ry1 - 30]];
+    for (const [vx, vy] of vents) { ctx.fillStyle = '#7d8c8e'; ctx.beginPath(); ctx.arc(vx, vy, 13, 0, 7); ctx.fill(); ctx.fillStyle = '#3a4648'; ctx.beginPath(); ctx.arc(vx, vy, 7, 0, 7); ctx.fill(); }
+    ctx.restore();
   }
 
   // ------------------------------------------------------------------ objets triés en profondeur
@@ -505,8 +582,10 @@ export class World {
     const stoneFace = [this.P.stone || '#888', 'rgba(0,0,0,.38)'];
     const stoneTop = [this.P.stone || '#aaa', 'rgba(255,255,255,.12)'];
     for (const b of this.wallBoxes) if (inView(b.x, b.y)) list.push({ y: b.y, f: () => this.drawBox(b, stoneFace, stoneTop, 'rgba(0,0,0,.35)') });
-    const rockFace = [this.P.cliff || '#7a6550', 'rgba(20,10,0,.3)'], rockTop = [this.P.cliff || '#8a7560', 'rgba(110,140,60,.35)'];
+    const veil = this.G.decoVeil || 'rgba(0,0,0,0)';
+    const rockFace = [this.P.cliff || '#7a6550', 'rgba(20,10,0,.3)', veil], rockTop = [this.P.cliff || '#8a7560', 'rgba(110,140,60,.35)', veil];
     for (const b of this.ridgeBoxes) if (inView(b.x, b.y)) list.push({ y: b.y, f: () => this.drawBox(b, rockFace, rockTop, 'rgba(30,20,10,.5)') });
+    for (const q of this.plateaus) if (q.kind === 'watch' && inView(q.c[0], q.c[1], 200)) this.railItems(q, list);
     // portes
     m.gates.forEach((g, i) => {
       if (!inView(g.x, g.y, 400)) return;
@@ -554,8 +633,11 @@ export class World {
       const lp = this.localPos, inShop = lp && this.insideShop(lp.x, lp.y);
       this.shopFade = (this.shopFade ?? 1) + ((inShop ? 0.4 : 1) - (this.shopFade ?? 1)) * 0.2;
       for (const pc of this.shopPieces) list.push({ y: pc.b.y, f: () => this.drawShopPiece(pc) });
+      this.shopRoof = (this.shopRoof ?? 1) + ((inShop ? 0 : 1) - (this.shopRoof ?? 1)) * 0.15;
+      const sr = m.shopRect;
+      list.push({ y: sr[3] + 1, f: () => this.drawRoof(sr, 70, this.shopRoof, 'shop') });
       list.push({ y: m.shopRect[3] + 15, f: () => this.drawShopDoorSign() });
-      for (const [k, x, y, w] of m.shopInterior) list.push({ y, f: () => this.G.drawSprite(k, x, y + 14, w, { fallback: '#8a7' }) });
+      for (const [k, x, y, w] of m.shopInterior) list.push({ y, f: () => this.G.drawSprite(k, x, y + 14, w, { fallback: '#8a7', filter: this.G.decoFilter }) });
       const [vx, vy] = m.vendor;
       list.push({ y: vy, f: () => {
         const im = this.G.IMG.class_engineer;
@@ -568,10 +650,13 @@ export class World {
     if (inView((x0 + x1) / 2, (y0 + y1) / 2, 600)) {
       const white = ['#e9f1f2', 'rgba(0,40,40,.18)'], teal = ['#3fb3a8'];
       for (const pc of this.labPieces) list.push({ y: pc.b.y, f: () => this.drawLabPiece(pc) });
+      this.labRoof = (this.labRoof ?? 1) + ((localInside ? 0 : 1) - (this.labRoof ?? 1)) * 0.15;
+      list.push({ y: y1 + 1, f: () => this.drawRoof(m.labRect, LABWALL_H, this.labRoof, 'lab') });
+      if (m.office) { const orc = m.office.rect; list.push({ y: orc[3] + 1, f: () => this.drawRoof([orc[0], orc[1], orc[2] - 14, orc[3]], 74, this.labRoof, 'office') }); }
       const ppos = snap.p.map((q) => [q[1], q[2]]);
       list.push({ y: y1 + 15, f: () => this.drawLabDoor(now, ppos) });
       list.push({ y: y1 + 150, f: () => this.drawSignboard(x1 + 230, y1 + 150) });
-      if (showInterior) for (const [k, x, y, w] of m.interior) list.push({ y, f: () => { this.G.shadow(x, y + 6, w * 0.4, 12); this.G.drawSprite(k, x, y + 14, w, { fallback: '#8a7' }); } });
+      if (showInterior) for (const [k, x, y, w] of m.interior) list.push({ y, f: () => { this.G.shadow(x, y + 6, w * 0.4, 12); this.G.drawSprite(k, x, y + 14, w, { fallback: '#8a7', filter: this.G.decoFilter }); } });
       const chefFrame = IMGOK(this.G.IMG, 'chef_olivier_stir') && Math.floor(now / 600) % 2 ? 'chef_olivier_stir' : 'chef_olivier';
       if (showInterior) list.push({ y: m.chef[1], f: () => {
         // même hauteur que les personnages des joueurs (+10 % pour la toque)
@@ -604,11 +689,7 @@ export class World {
       } });
       // enseigne + vie du labo au-dessus du mur nord
       list.push({ y: y0 - 1, f: () => {
-        const ctx = this.G.ctx;
-        ctx.fillStyle = '#16343a'; ctx.fillRect((x0 + x1) / 2 - 110, y0 - 120, 220, 30);
-        ctx.strokeStyle = '#3fb3a8'; ctx.lineWidth = 3; ctx.strokeRect((x0 + x1) / 2 - 110, y0 - 120, 220, 30);
-        this.G.label('BIONOLABS', (x0 + x1) / 2, y0 - 98, '#7fffe9', 18);
-        this.G.hpBar((x0 + x1) / 2, y0 - 140, 260, snap.lab / snap.labMax, '#7dff8a', 10);
+        this.G.hpBar((x0 + x1) / 2, y0 - LABWALL_H - 26, 260, snap.lab / snap.labMax, '#7dff8a', 10);
       } });
     }
   }

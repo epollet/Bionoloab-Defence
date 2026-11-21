@@ -8,6 +8,15 @@ import { fillMissingSprites } from './proc.js';
 const $ = (id) => document.getElementById(id);
 const cv = $('game'), mainCtx = cv.getContext('2d');
 let ctx = mainCtx; // réassigné temporairement pour dessiner le sol dans des tuiles en cache
+// décor plus terne que ce qui compte (joueurs, unités, larves, tours, effets) : même réglage pour le sol et les sprites de décor
+const DECO_FILTER = 'saturate(.62) brightness(.9)';
+const DECO_VEIL = 'rgba(120,120,110,.28)'; // voile ajouté aux volumes de décor dessinés en vectoriel (crêtes, garde-corps)
+const GROUND_FILTER = 'saturate(.62) brightness(.9)'; // appliqué une seule fois à chaque tuile de sol mise en cache
+function dullCanvas(cvs) { // atténue une toile sur place (coût unique, à la création de la tuile)
+  const g = cvs.getContext('2d');
+  g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'copy'; g.filter = GROUND_FILTER;
+  g.drawImage(cvs, 0, 0); g.restore();
+}
 const mm = $('minimap'), mctx = mm.getContext('2d');
 
 const CLASS_INFO = {
@@ -909,7 +918,8 @@ function prepareMap() {
   for (const n of ['tile_grass', 'tile_sand', 'tile_path', 'tile_water', 'tile_floor']) {
     PAT[n] = IMG[n] ? ctx.createPattern(IMG[n], 'repeat') : null;
   }
-  S.world = new World({ ctx, IMG, drawSprite, shadow, hpBar, label }, S.map);
+  PAT.sea = IMG.tile_water ? ctx.createPattern(tinted(IMG.tile_water, GROUND_FILTER), 'repeat') : null;
+  S.world = new World({ ctx, IMG, drawSprite, shadow, hpBar, label, decoFilter: DECO_FILTER, decoVeil: DECO_VEIL }, S.map);
   S.fog = new Fog(S.map);
   S.ambient = new Ambient(S.map, IMG, tinted);
   S.an.clear(); S.corpses = []; S.seenL.clear();
@@ -1103,18 +1113,16 @@ function drawRivers(c, view) {
   }
   for (const b of m.bridges || []) {
     if (b.x < view[0] - 300 || b.x > view[2] + 300 || b.y < view[1] - 300 || b.y > view[3] + 300) continue;
-    const hl = b.l / 2, w = b.w;
-    c.save(); c.translate(b.x, b.y); c.rotate(Math.atan2(b.dy, b.dx));
-    c.fillStyle = 'rgba(0,0,0,.28)'; c.fillRect(-hl + 6, -w + 10, b.l, w * 2);              // ombre
+    const hl = b.l / 2, w = b.w, rot = Math.atan2(b.dy, b.dx);
+    const deck = (ox, oy, fill) => { c.save(); c.translate(b.x + ox, b.y + oy); c.rotate(rot); c.fillStyle = fill; c.fillRect(-hl, -w, b.l, w * 2); c.restore(); };
+    deck(4, 26, 'rgba(0,30,50,.30)');                                                       // ombre portée sur l'eau
+    for (let k = 14; k > 0; k -= 2) deck(0, k, k > 8 ? '#3e2410' : '#4f2f15');                // épaisseur du tablier (face visible)
+    c.save(); c.translate(b.x, b.y); c.rotate(rot);
     c.fillStyle = '#8a5a2e'; c.fillRect(-hl, -w, b.l, w * 2);                              // tablier
-    for (let x = -hl; x < hl; x += 17) { c.fillStyle = ((x / 17) | 0) % 2 ? '#a06a38' : '#966232'; c.fillRect(x + 1, -w + 6, 15, w * 2 - 12); }
+    for (let x = -hl; x < hl; x += 17) { c.fillStyle = ((x / 17) | 0) % 2 ? '#a06a38' : '#966232'; c.fillRect(x + 1, -w + 4, 15, w * 2 - 8); }
     c.strokeStyle = 'rgba(50,28,10,.6)'; c.lineWidth = 2;
-    for (let x = -hl; x <= hl; x += 17) { c.beginPath(); c.moveTo(x, -w + 6); c.lineTo(x, w - 6); c.stroke(); }
-    for (const sd of [-1, 1]) {                                                              // garde-corps
-      c.fillStyle = '#5b3518'; c.fillRect(-hl - 4, sd * w - 7, b.l + 8, 14);
-      c.fillStyle = '#7a4a22'; c.fillRect(-hl - 4, sd * w - 7, b.l + 8, 6);
-      for (let x = -hl; x <= hl + 1; x += b.l / Math.max(2, Math.round(b.l / 70))) { c.fillStyle = '#4a2a10'; c.fillRect(x - 7, sd * w - 9, 14, 18); c.fillStyle = '#8c5a2c'; c.fillRect(x - 5, sd * w - 9, 10, 6); }
-    }
+    for (let x = -hl; x <= hl; x += 17) { c.beginPath(); c.moveTo(x, -w + 4); c.lineTo(x, w - 4); c.stroke(); }
+    c.fillStyle = 'rgba(40,22,8,.55)'; c.fillRect(-hl, -w, b.l, 5); c.fillRect(-hl, w - 5, b.l, 5); // longerons
     c.restore();
   }
 }
@@ -1176,6 +1184,7 @@ function renderGroundTile(tx, ty, lv, wet) {
       c.setTransform(lv, 0, 0, lv, -view[0] * lv, -view[1] * lv);
       ctx = c; S.world.G.ctx = c;
       for (const f of fns) f(c, view);
+      dullCanvas(cvs);
     }
   } finally { ctx = saved; S.world.G.ctx = savedW; TMODE = savedMode; }
   return tile;
@@ -1186,7 +1195,7 @@ function drawGround(now, view) {
   const qk = QUAL + lv;
   if (GT.q !== qk) { GT.q = qk; GT.cache.clear(); GT.bytes = 0; }
   const tiles = [];
-  let budget = GT.cache.size ? 4 : 99; // tuiles rendues au plus par image (sauf la toute première)
+  let budget = GT.cache.size ? 2 : 99; // tuiles rendues au plus par image (sauf la toute première) : lisse les à-coups
   for (let tx = Math.floor(x0 / Z); tx <= Math.floor(x1 / Z); tx++) {
     for (let ty = Math.floor(y0 / Z); ty <= Math.floor(y1 / Z); ty++) {
       const k = tx + ',' + ty;
@@ -1212,7 +1221,7 @@ function drawGround(now, view) {
     ctx.lineTo(x1 + 10, y1 + 40); ctx.lineTo(x1 + 10, y0); ctx.closePath();
     ctx.clip();
     ctx.translate(Math.sin(now * 0.0005) * 20, now * 0.01 % 256);
-    ctx.fillStyle = PAT.tile_water || '#2a8fb0'; ctx.fillRect(x0 - 40, y0 - 300, x1 - x0 + 80, y1 - y0 + 600);
+    ctx.fillStyle = PAT.sea || PAT.tile_water || '#2a8fb0'; ctx.fillRect(x0 - 40, y0 - 300, x1 - x0 + 80, y1 - y0 + 600);
     ctx.restore();
     ctx.fillStyle = 'rgba(0,60,120,.18)'; ctx.fillRect(m.shoreX + 600, y0, x1, y1 - y0);
     for (let w = 0; w < 3; w++) {
@@ -1398,19 +1407,39 @@ function render(now) {
     const sw = SWAY[k], sway = sw ? Math.sin(now / sw[0] + x * 0.013) * sw[1] * (0.7 + 0.5 * Math.sin(now / 2300)) : 0;
     const canopy = k === 'deco_tree' || k === 'deco_pine';
     list.push({ y: flat ? y - 400 : y, by: y, f: () => {
-      if (k === 'deco_lilypad') drawSprite(k, x, y + Math.sin(now / 900 + x) * 3, w, { center: true, rot: Math.sin(now / 2000 + y) * 0.15 });
-      else if (flat) drawSprite(k, x, y, w, { center: true });
+      if (k === 'deco_lilypad') drawSprite(k, x, y + Math.sin(now / 900 + x) * 3, w, { center: true, rot: Math.sin(now / 2000 + y) * 0.15, filter: DECO_FILTER });
+      else if (flat) drawSprite(k, x, y, w, { center: true, filter: DECO_FILTER });
       else if (canopy) { // feuillage translucide si le joueur est caché derrière
         const lp = S.pred, h = w * IMG[k].height / IMG[k].width;
         const hid = lp && lp.y < y - 4 && lp.y > y - h * 0.95 && Math.abs(lp.x - x) < w * 0.45;
-        drawSprite(k, x, y + 6, w, { rot: sway || undefined, alpha: hid ? 0.45 : undefined });
-      } else drawSprite(k, x, y, w, { rot: sway || undefined });
+        drawSprite(k, x, y + 6, w, { rot: sway || undefined, alpha: hid ? 0.45 : undefined, filter: DECO_FILTER });
+      } else drawSprite(k, x, y, w, { rot: sway || undefined, filter: DECO_FILTER });
       if (k === 'deco_lamp') {
         const g = ctx.createRadialGradient(x, y - 102, 4, x, y - 102, 70);
         g.addColorStop(0, `rgba(255,245,200,${0.35 + Math.sin(now / 400 + x) * 0.05})`); g.addColorStop(1, 'rgba(255,245,200,0)');
         ctx.fillStyle = g; ctx.beginPath(); ctx.arc(x, y - 102, 70, 0, 7); ctx.fill();
       }
     } });
+  }
+  for (const br of m.bridges || []) {
+    if (!inView(br.x, br.y, br.l)) continue;
+    const hl = br.l / 2, nx = -br.dy, ny = br.dx, n = Math.max(2, Math.round(br.l / 32));
+    const railFace = ['#6b4423', 'rgba(0,0,0,.18)', DECO_VEIL], railTop = ['#9a6634', DECO_VEIL], postFace = ['#4a2a10', 'rgba(0,0,0,.2)', DECO_VEIL], postTop = ['#8c5a2c', DECO_VEIL];
+    for (const sd of [-1, 1]) {
+      const ox = br.x + nx * br.w * sd, oy = br.y + ny * br.w * sd;
+      const P = (t) => [ox + br.dx * (t - hl), oy + br.dy * (t - hl)];
+      for (let i = 0; i < n; i++) {
+        const [ax, ay] = P(br.l * i / n), [bx, by] = P(br.l * (i + 1) / n);
+        const bx_ = W.box(ax, ay, bx, by, 3.5, 20);
+        list.push({ y: bx_.y, f: () => W.drawBox(bx_, railFace, railTop, 'rgba(40,20,5,.6)') });
+      }
+      const np = Math.max(2, Math.round(br.l / 70));
+      for (let i = 0; i <= np; i++) {
+        const [px, py] = P(br.l * i / np);
+        const pb = W.box(px - br.dx * 5, py - br.dy * 5, px + br.dx * 5, py + br.dy * 5, 5.5, 28);
+        list.push({ y: pb.y + 0.5, f: () => W.drawBox(pb, postFace, postTop, 'rgba(30,15,5,.7)') });
+      }
+    }
   }
   W.collect(list, view, b, now, localInside);
   // tours zebrafish
@@ -2171,6 +2200,7 @@ function frame(ts) {
     if (q.get('tal')) setTimeout(() => toggleTalents(true), 1500);
     if (q.get('esc')) setTimeout(() => { toggleEsc(true); $('cheatPanel').classList.remove('hidden'); }, 1500);
     if (q.get('bench')) S.benchFn = () => { try {
+      for (let i = 0; i < 10; i++) render(performance.now()); // chauffe : tuiles de sol créées avant la mesure
       S.prof = {}; const N = 60, t0 = performance.now();
       for (let i = 0; i < N; i++) render(performance.now());
       const tot = (performance.now() - t0) / N;

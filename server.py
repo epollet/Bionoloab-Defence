@@ -192,7 +192,7 @@ RIDGE_GAP = 150   # demi-largeur de la brèche
 RIDGE_HALF = 30
 # rayon de collision (avant échelle) des éléments de décor qui bloquent le passage
 RIVER_HALF = 50   # demi-largeur d'un cours d'eau
-BRIDGE_W = 92     # demi-largeur d'un pont (garde-corps compris)
+BRIDGE_W = 70     # demi-largeur d'un pont (garde-corps compris)
 OBSTACLE_R = {"deco_tree": 24, "deco_pine": 20, "deco_bush": 28, "deco_berrybush": 28, "deco_rock": 30, "deco_crate": 24,
               "deco_barrel": 16, "deco_aquarium": 28, "deco_log": 28, "deco_stump": 20, "deco_signpost": 10, "deco_bench": 28,
               "deco_lamp": 10, "deco_planter": 32, "deco_driftwood": 22}
@@ -527,7 +527,10 @@ def gen_map(seed):
     rx_c = sorted([OUTER_X] + [r["x"] for r in ridges] + [SHORE_X - 600])
     slots = [(a + b) / 2 for a, b in zip(rx_c, rx_c[1:]) if b - a > 1500 and OUTER_X + 800 < (a + b) / 2 < SHORE_X - 1400]
     rnd.shuffle(slots)
-    for x0r in slots[:3]:
+    done_slots = set()
+    for x0r in [x for x in slots[:3] for _ in range(4)]:  # jusqu'à 4 essais de tracé par emplacement
+        if x0r in done_slots:
+            continue
         top = rnd.random() < 0.5
         L = rnd.uniform(0.7, 0.86) * H
         ph, amp = rnd.uniform(0, 6.28), rnd.uniform(140, 260)
@@ -557,33 +560,62 @@ def gen_map(seed):
             return min(best, dist(px, py, pond[0], pond[1]) - pond[2])
 
         # ponts : on suit le chemin pas à pas ; chaque passage dans l'eau donne un pont, de l'entrée à la sortie
+        def wet_runs_of(pts=pts, x0r=x0r, amp=amp, water=water):
+            runs, cur, prev_wet = [], [], False
+            for i in range(len(trunk) - 1):
+                (ax, ay), (bx, by) = trunk[i], trunk[i + 1]
+                if abs(ax - x0r) > amp + 500 and abs(bx - x0r) > amp + 500:
+                    continue
+                n_ = max(1, int(dist(ax, ay, bx, by) / 6))
+                for k in range(n_):
+                    f = k / n_
+                    qx, qy = ax + (bx - ax) * f, ay + (by - ay) * f
+                    w_ = water(qx, qy) < 14
+                    if w_:
+                        cur.append((qx, qy))
+                    elif prev_wet:
+                        runs.append(cur)
+                        cur = []
+                    prev_wet = w_
+            if cur:
+                runs.append(cur)
+            return [r for r in runs if dist(*r[0], *r[-1]) >= 8]
+
+        # la rivière est redressée et resserrée autour de chaque traversée : elle croise le chemin presque à angle droit
+        for run in wet_runs_of():
+            (ax, ay), (bx, by) = run[0], run[-1]
+            cx_, cy_ = (ax + bx) / 2, (ay + by) / 2
+            ti = min(range(len(trunk)), key=lambda i: dist(*trunk[i], cx_, cy_))
+            ta, tb = trunk[max(0, ti - 2)], trunk[min(len(trunk) - 1, ti + 2)]
+            tl = dist(*ta, *tb) or 1
+            dx, dy = (tb[0] - ta[0]) / tl, (tb[1] - ta[1]) / tl
+            nx, ny = -dy, dx
+            j = min(range(len(pts)), key=lambda jj: dist(*pts[jj], cx_, cy_))
+            p0, p1 = pts[max(0, j - 1)], pts[min(len(pts) - 1, j + 1)]
+            rl = dist(*p0, *p1) or 1
+            if abs(nx * (p1[0] - p0[0]) / rl + ny * (p1[1] - p0[1]) / rl) < 0.3:
+                continue  # rivière presque parallèle au chemin : on n'y touche pas
+            R = 320
+            for jj in range(len(pts)):
+                qx, qy = pts[jj]
+                dd = dist(qx, qy, cx_, cy_)
+                if dd >= R:
+                    continue
+                t_ = dd / R
+                wgt = 1 - t_ * t_ * (3 - 2 * t_)
+                pr_ = (qx - cx_) * nx + (qy - cy_) * ny
+                tx_, ty_ = cx_ + nx * pr_, cy_ + ny * pr_
+                pts[jj] = (round(qx + (tx_ - qx) * wgt), round(qy + (ty_ - qy) * wgt))
+                ws[jj] = round(ws[jj] + (min(ws[jj], 46) - ws[jj]) * wgt)
         my_bridges = []
-        wet_runs, cur, prev_wet = [], [], False
-        for i in range(len(trunk) - 1):
-            (ax, ay), (bx, by) = trunk[i], trunk[i + 1]
-            if abs(ax - x0r) > amp + 400 and abs(bx - x0r) > amp + 400:
-                continue
-            n_ = max(1, int(dist(ax, ay, bx, by) / 6))
-            for k in range(n_):
-                f = k / n_
-                qx, qy = ax + (bx - ax) * f, ay + (by - ay) * f
-                w_ = water(qx, qy) < 14
-                if w_:
-                    cur.append((qx, qy))
-                elif prev_wet:
-                    wet_runs.append(cur)
-                    cur = []
-                prev_wet = w_
-        if cur:
-            wet_runs.append(cur)
-        for run in wet_runs:
+        for run in wet_runs_of():
             (ax, ay), (bx, by) = run[0], run[-1]
             dl = dist(ax, ay, bx, by)
-            if dl < 8:
-                continue
             dx, dy = (bx - ax) / dl, (by - ay) / dl
             my_bridges.append({"x": round((ax + bx) / 2), "y": round((ay + by) / 2), "dx": round(dx, 3), "dy": round(dy, 3),
                                "l": round(min(560, dl + 60)), "w": BRIDGE_W})
+        if any(b["l"] > 300 for b in my_bridges):
+            continue  # traversée trop en biais (rivière le long du chemin) : autre tracé
         bridges += my_bridges
 
         # eau infranchissable, sauf sous les ponts (les garde-corps prennent le relais)
@@ -599,6 +631,7 @@ def gen_map(seed):
                 river_segs.append((*pts[i], *pts[i + 1], min(ws[i], ws[i + 1]) - 8))
         river_pts += [(q[0], q[1], ws[i]) for i, q in enumerate(pts)]
         rivers.append({"pts": pts, "w": ws, "pond": pond})
+        done_slots.add(x0r)
 
     def river_dist(px, py):
         d = min((dist(px, py, q[0], q[1]) - q[2] + RIVER_HALF for q in river_pts if abs(q[0] - px) < 500 and abs(q[1] - py) < 500), default=1e9)

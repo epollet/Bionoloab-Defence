@@ -47,6 +47,8 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 ## Le monde
 
 - **Caméra inclinée** : le sol est vu de biais (écrasé à 75 % en hauteur) ; personnages, décors et murs restent droits.
+- **Toits** : de l'extérieur, le labo, le bureau du Gérant et la boutique montrent leur toit et cachent leur intérieur ; le toit s'efface quand on entre.
+- **Décor atténué** : sol, végétation, eau, crêtes et mobilier sont légèrement désaturés et assombris pour faire ressortir les joueurs, unités, larves, tours et effets (réglage `DECO_FILTER` dans `main.js`).
 - **Le Bionolab** est une pièce vue de l'intérieur, avec une porte au sud. On y apparaît au début et on y réapparaît après un K.O. Le **chef Olivier** est derrière son comptoir cuisine : on se soigne en restant près de lui.
 - **Brouillard de guerre** : on voit dans un cône devant soi (vers la souris) et dans un petit cercle autour de soi. La muraille, les murs du labo, les portes fermées et les falaises (vues d'en bas) bloquent la vue. La vision est partagée entre coéquipiers.
 - **Deux murs défensifs** :
