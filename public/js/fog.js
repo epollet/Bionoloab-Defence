@@ -4,7 +4,23 @@
 // résolution puis agrandi (bords doux sans filtre de flou).
 let RAYS = 150;
 let FOG_SCALE = 0.25; // résolution du voile par rapport à l'écran (en pixels CSS)
-export function setFogQuality(q) { RAYS = q === 'basse' ? 90 : q === 'moyenne' ? 120 : 150; FOG_SCALE = q === 'basse' ? 0.17 : q === 'moyenne' ? 0.21 : 0.25; }
+export function setFogQuality(q) { RAYS = q === 'basse' ? 90 : q === 'moyenne' ? 120 : 150; FOG_SCALE = q === 'basse' ? 0.17 : q === 'moyenne' ? 0.21 : 0.25; SOFT_PASSES = q === 'basse' ? [[1, 0.35], [0.94, 0.35], [0.86, 1]] : [[1, 0.2], [0.96, 0.22], [0.92, 0.28], [0.87, 1]]; MIST = q !== 'basse'; }
+let MIST = true;
+// brume : nappes de bruit doux qui dérivent lentement dans les zones non vues
+function mistTexture() {
+  const N = 256, c = document.createElement('canvas'); c.width = c.height = N;
+  const g = c.getContext('2d');
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
+  for (let i = 0; i < 60; i++) {
+    const x = rnd() * N, y = rnd() * N, r = 20 + rnd() * 60, a = 0.05 + rnd() * 0.12;
+    for (const [dx, dy] of [[0, 0], [N, 0], [-N, 0], [0, N], [0, -N], [N, N], [-N, -N], [N, -N], [-N, N]]) { // motif raccordable
+      const gr = g.createRadialGradient(x + dx, y + dy, 0, x + dx, y + dy, r); gr.addColorStop(0, `rgba(120,140,165,${a})`); gr.addColorStop(1, 'rgba(120,140,165,0)');
+      g.fillStyle = gr; g.fillRect(x + dx - r, y + dy - r, r * 2, r * 2);
+    }
+  }
+  return c;
+}
+let SOFT_PASSES = [[1, 0.2], [0.96, 0.22], [0.92, 0.28], [0.87, 1]]; // bord du champ de vision adouci (passes successives)
 export const HIGH_BONUS = 1.4; // portée de vue en hauteur
 export const CONE_RANGE = 980, NEAR_RANGE = 150, CONE_HALF = (58 * Math.PI) / 180;
 
@@ -134,7 +150,7 @@ export class Fog {
   }
 
   // dessine le voile sur le canvas principal. vw/vh : taille écran en pixels CSS
-  draw(ctx, vw, vh, zoom, camX, camY, shakeX, shakeY, tilt = 1) {
+  draw(ctx, vw, vh, zoom, camX, camY, shakeX, shakeY, tilt = 1, now = 0) {
     if (this.off) return;
     const c = this.c;
     const W = Math.ceil(vw * FOG_SCALE), H = Math.ceil(vh * FOG_SCALE);
@@ -156,13 +172,23 @@ export class Fog {
       g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g;
       // dégradé sur les bords : passages successifs de plus en plus resserrés autour de l'observateur
-      for (const [sc, al] of [[1, 0.35], [0.94, 0.35], [0.86, 1]]) {
+      for (const [sc, al] of SOFT_PASSES) {
         c.globalAlpha = al;
         c.beginPath();
         c.moveTo(v.x + (pts[0] - v.x) * sc, v.y + (pts[1] - v.y) * sc);
         for (let i = 2; i < pts.length; i += 2) c.lineTo(v.x + (pts[i] - v.x) * sc, v.y + (pts[i + 1] - v.y) * sc);
         c.closePath();
         c.fill();
+      }
+      c.globalAlpha = 1;
+    }
+    if (MIST) { // brume qui dérive, posée seulement sur le voile (source-atop)
+      if (!this.mistPat) { this.mistPat = c.createPattern(mistTexture(), 'repeat'); }
+      c.globalCompositeOperation = 'source-atop';
+      for (const [sp, sc, al] of [[0.012, 5, 1], [-0.007, 3.2, 0.7]]) {
+        const ox = (now * sp) % (256 * sc), oy = (now * sp * 0.4) % (256 * sc);
+        this.mistPat.setTransform(new DOMMatrix().translate(ox, oy).scale(sc));
+        c.globalAlpha = al; c.fillStyle = this.mistPat; c.fillRect(camX - hw, camY - hh, hw * 2, hh * 2);
       }
       c.globalAlpha = 1;
     }

@@ -99,6 +99,7 @@ export class World {
 
   drawBox(b, face, top, rim, alpha = 1) {
     const ctx = this.G.ctx;
+    if (this.shdRec && b.hgt > 6 && alpha > 0.3) this.shdRec.push([b.base, b.hgt]); // ombre portée (dessinée à l'image suivante)
     ctx.globalAlpha = alpha;
     const K = this.tk || 1, y0 = this.ty0 || 0;
     const base = K === 1 ? b.base : b.base.map(([x, y]) => [x, y0 + (y - y0) * K]);

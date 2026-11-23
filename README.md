@@ -19,14 +19,14 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 | ZQSD / WASD / flèches | Se déplacer |
 | Clic gauche (maintenu) | Attaque principale |
 | Clic droit | Capacité secondaire |
-| Échap | Menu : qualité graphique, changer de personnage (et cheats pour l'admin) |
+| Échap | Menu : qualité graphique, tremblements d'écran (activés ou non), changer de personnage (et cheats pour l'admin) |
 | (survol) icônes à droite de la barre de sorts | **Buffs** actifs : à couvert, position surélevée, invincibilité, boucliers, émetteurs du Radiologue, produits du Pharmacologue, rafale, surpuissance… (malus en rouge : fatigue, étourdissement). Le survol donne le détail. |
 | 1 2 3 | Capacités débloquées dans les talents |
 | Tab, ou clic sur le cercle de niveau / le bouton « Talents » | Arbre de talents (le bouton clignote quand des points sont disponibles) |
 | E (près du marchand) | Ouvrir la boutique |
 | R (à terre, après 30 s) | Retourner au labo |
 | F3 | Diagnostic : FPS, temps de rendu, ping, régularité du réseau, débit |
-| F4 | Qualité graphique (haute / moyenne / basse), aussi réglable dans le menu Échap. Elle baisse automatiquement si les FPS restent faibles |
+| F4 | Qualité graphique (haute / moyenne / basse), aussi réglable dans le menu Échap. Elle baisse automatiquement si les FPS restent faibles. En basse, les ombres portées, les lumières, la brume, la météo et l'étalonnage sont coupés |
 | M | Couper / remettre la musique |
 | G, clic molette ou clic sur la minimap | Signaler un endroit à l'équipe |
 | Entrée | Chat |
