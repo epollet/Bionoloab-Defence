@@ -20,6 +20,7 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 | Clic gauche (maintenu) | Attaque principale |
 | Clic droit | Capacité secondaire |
 | Échap | Menu : qualité graphique, changer de personnage (et cheats pour l'admin) |
+| (survol) icônes à droite de la barre de sorts | **Buffs** actifs : à couvert, position surélevée, invincibilité, boucliers, émetteurs du Radiologue, produits du Pharmacologue, rafale, surpuissance… (malus en rouge : fatigue, étourdissement). Le survol donne le détail. |
 | 1 2 3 | Capacités débloquées dans les talents |
 | Tab, ou clic sur le cercle de niveau / le bouton « Talents » | Arbre de talents (le bouton clignote quand des points sont disponibles) |
 | E (près du marchand) | Ouvrir la boutique |
@@ -34,12 +35,16 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 
 - Les larves sortent de la mer et remontent le chemin jusqu'aux 3 portes, puis au Bionolab, qu'elles attaquent par le mur est, entre les deux balcons. Si le labo tombe, c'est perdu.
 - Une larve près d'une porte encore debout s'attaque d'abord à la porte plutôt qu'aux joueurs, gardes ou tourelles qui sont derrière. Les crachats et les zones des tirs ennemis endommagent aussi les portes et le labo.
-- Tuer des larves fait monter la **menace**, et le temps aussi. Avec elle viennent des larves plus nombreuses et plus fortes : 1dpf, puis 3dpf et 5dpf. Ensuite arrivent les mutations : cracheuses au niveau 6, brutes au niveau 8, artilleuses au niveau 10.
+- Tuer des larves fait monter la **menace**, et le temps aussi. Avec elle viennent des larves plus nombreuses et plus fortes : 1dpf, puis 3dpf et 5dpf. Ensuite arrivent les mutations : cracheurs verts au niveau 10, blindés (brutes) au niveau 15, mortiers (artilleurs) au niveau 20.
 - **5 crêtes rocheuses** barrent la carte de haut en bas. Le seul passage est la brèche du chemin, gardée par **2 tours zebrafish** : 10 tours au total. Chaque tour détruite fait monter la menace. Tant qu'il en reste une, la **Reine Larve** dans la mer est invulnérable. La tuer donne la victoire.
 - **Apparition des larves** : elles sortent de la mer près de la Reine Larve, ou surgissent sur le chemin uniquement dans la zone que l'équipe n'a jamais atteinte (environ 1600 u. devant le joueur le plus avancé, jamais à moins de 1400 u. d'un joueur). Seule la vague du début est déjà en route sur le chemin.
-- **Cours d'eau** : jusqu'à 3 rivières partent d'un bord de la carte et finissent dans un étang. Leur largeur varie, l'eau s'écoule vers l'étang et les berges sont bordées de sable, de galets, de roseaux et de fougères. On ne peut pas les traverser à pied, sauf par le **pont en bois** posé sur toute la largeur d'eau là où le chemin les croise.
+- **Cours d'eau** : jusqu'à 3 rivières jaillissent d'une source dans les rochers, au nord, et se perdent dans un gouffre plus au sud. Leur largeur varie, l'eau s'écoule vers le gouffre et les berges sont bordées de sable, de galets, de roseaux et de fougères. On ne peut pas les traverser à pied, sauf par le **pont en bois** posé sur toute la largeur d'eau là où le chemin les croise.
 - **Noms** : joueurs en jaune, mercenaires en gris, soldats du labo (gardes et soldats du Gérant) en bleu, bleu clair quand un Gérant est connecté.
-- L'XP est partagée par tous les joueurs à proximité. Chaque niveau donne 1 point de talent (niveau 30 max). L'arbre de talents (Tab) rappelle en haut les deux sorts de base de la classe (clic gauche et clic droit), puis propose les techniques, la puissance, l'endurance et une colonne **Cadence & vue** commune à toutes les classes (+10 % de vitesse d'attaque, +12 % de portée de vue par rang).
+- **Vagues** : les groupes de larves arrivent deux fois moins souvent mais sont 1,5 fois plus nombreux ; la menace monte 1,5 fois moins vite.
+- **Tours ennemies** : on peut les viser sur toute leur hauteur, pas seulement au pied.
+- **Sorts lancés** (grenades, Molotov, fioles) : un cercle au sol montre le point d'impact ; au-delà de la portée maximale, il devient orange et reste à la limite.
+- L'XP est partagée par tous les joueurs à proximité. Chaque niveau donne 1 point de talent, jusqu'au niveau 50. Le niveau 20 débloque un nouveau personnage, le niveau 30 ouvre les **évolutions de sorts** (voir Classes). La courbe d'expérience est volontairement régulière : les niveaux continuent d'arriver en milieu de partie. L'arbre de talents (Tab) s'ouvre en grand ; on le déplace en glissant et on zoome à la molette (ou avec les boutons + / − / ⟲). Le clic gauche y est le premier talent, acquis d'emblée, avec ses améliorations (+10 % par rang) ; le clic droit se débloque au niveau 3, avec les siennes (+15 % d'efficacité, −6 % de recharge par rang). Il n'y a pas d'autre condition de niveau (hors évolutions du niveau 30) : c'est l'ordre des points investis qui compte. L'arbre propose ensuite les techniques, la puissance, l'endurance et une section **Cadence, recharge & vue** commune à toutes les classes (+10 % de vitesse d'attaque, +12 % de portée de vue par rang). **Chaque rang d'un talent est une case** ; un talent enfant part d'un rang précis de son parent (par exemple le passif de classe à partir de Puissance II), ce qui permet un embranchement à chaque niveau. Une suite encore cachée est signalée par un petit pointillé sous la case d'où elle partira. Des **flèches** relient chaque prérequis au talent qu'il débloque (pointillées tant que le prérequis n'est pas rempli, jaunes ensuite), y compris un second parent possible ou un prérequis supplémentaire. Un talent qui demande **deux prérequis** (par exemple une alternative qui exige aussi la compétence précédente, ou l'évolution du clic droit) apparaît dès que son parent est visible, mais reste masqué (« ??? ») jusqu'à ce que les deux soient remplis ; l'info-bulle indique ce qu'il faut. Les améliorations « + » donnent leurs valeurs exactes par rang (durées, dégâts, rayons, soins) au lieu d'un pourcentage d'« efficacité ». Les **sorts actifs** (clics et touches 1 à 3) ont un contour épais bleu (violet pour les alternatives) qui les distingue des passifs. La description d'une case s'affiche dans une info-bulle au premier plan.
+- Un joueur relevé est **invincible pendant 5 s** (il clignote légèrement).
 - À terre, on a **60 s** pour être relevé par un allié. Dès 30 s, on peut retourner au labo (touche **R**). À 60 s, le retour est automatique.
 - Les arbres, rochers, buissons, caisses, tours et autres obstacles bloquent le passage. Les fougères, les herbes et les fleurs ne bloquent pas.
 - La vie ne remonte pas toute seule. Il y a trois moyens de la récupérer : le Biomédic, le **chef Olivier** au labo (rester près de lui), ou être relevé par un allié quand on est à terre (rester à côté de lui 2,5 s).
@@ -47,14 +52,18 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 ## Le monde
 
 - **Caméra inclinée** : le sol est vu de biais (écrasé à 75 % en hauteur) ; personnages, décors et murs restent droits.
-- **Toits** : de l'extérieur, le labo, le bureau du Gérant et la boutique montrent leur toit et cachent leur intérieur ; le toit s'efface quand on entre.
+- **Toits** : de l'extérieur, le labo, le bureau du Gérant et la boutique montrent leur toit et cachent leur intérieur ; le toit s'efface quand on entre. À l'intérieur d'un bâtiment, on voit toute la pièce, sans tenir compte du cône de vision.
 - **Décor atténué** : sol, végétation, eau, crêtes et mobilier sont légèrement désaturés et assombris pour faire ressortir les joueurs, unités, larves, tours et effets (réglage `DECO_FILTER` dans `main.js`).
 - **Le Bionolab** est une pièce vue de l'intérieur, avec une porte au sud. On y apparaît au début et on y réapparaît après un K.O. Le **chef Olivier** est derrière son comptoir cuisine : on se soigne en restant près de lui.
 - **Brouillard de guerre** : on voit dans un cône devant soi (vers la souris) et dans un petit cercle autour de soi. La muraille, les murs du labo, les portes fermées et les falaises (vues d'en bas) bloquent la vue. La vision est partagée entre coéquipiers.
 - **Deux murs défensifs** :
   - le **mur extérieur**, avec une grande porte sur le chemin, est la première ligne de défense ;
   - la **muraille intérieure**, avec 3 portes, protège le labo.
-- **Tours de guet** : 2 contre le mur extérieur, 6 contre la muraille intérieure. On y monte par une échelle, on profite du bonus de hauteur et on est hors d'atteinte des larves au corps à corps. Un **garde** y tire automatiquement sur les larves.
+- **Tours de guet** : 2 contre le mur extérieur, 6 à 8 contre la muraille intérieure, dont une entre chaque paire de portes. On y monte par une échelle, on profite du bonus de hauteur et on est hors d'atteinte des larves au corps à corps. Un **garde** y tire automatiquement sur les larves. Elles sont bordées d'un garde-corps en bois : sur la plate-forme, on est **à couvert** (3 crachats sur 4 sont arrêtés, pour les joueurs comme pour le garde).
+- **Sacs de sable** : une rangée de murets devant chaque porte, côté extérieur, à environ 250 px : un muret part de chaque bord de la route, perpendiculaire à elle : on s'abrite derrière, face aux larves, et la route reste dégagée. Ils bloquent le passage comme les rochers. Images : `deco_sandwall` (de face) et `deco_sandwall_side` (de côté).
+- **Se mettre à l'abri** : un crachat de cracheur qui frôle un obstacle bas (rocher, caisse, souche, sacs de sable, pourtour des tours de guet) est arrêté **3 fois sur 4** si quelqu'un (joueur ou soldat) se tient juste derrière. Les obus de mortier passent par-dessus. Quand vous êtes à couvert face à la larve la plus proche (les cracheurs comptent en priorité ; sans larve, face à l'est), le buff **À couvert** s'affiche.
+- Le **coup de vapeur du Rempart** (clic gauche) dissipe les crachats pris dans son cône.
+- **Défenses automatiques des murailles** : une **tourelle** de chaque côté de chaque porte (tire sur les larves à portée). Derrière la muraille intérieure, chaque porte a aussi un **canon anti-aérien** qui abat les obus de mortier ennemis en vol (environ 85 % de réussite, un tir par seconde) et un **mortier de défense** qui bombarde le groupe de larves le plus dense, jusqu'à loin devant la muraille. Au départ, il n'y a qu'**une tourelle par porte** ; la boutique vend une 2e tourelle à chaque porte, et **débloque** les anti-aériens et les mortiers (niveau 1 = installation, niveaux suivants = améliorations). Elles sont indestructibles et leurs dégâts augmentent avec la menace. Elles s'améliorent à la boutique. Elles ont leurs sprites (`def_turret`, `def_aa`, `def_mortar`, prompts dans `tools/assetgen.py`), retournés selon la direction de tir, avec recul et éclair au départ du coup.
 - **La muraille** traverse la carte de part en part. On ne peut pas la contourner : il faut passer par l'une des 3 portes. Les portes s'ouvrent quand un joueur approche (lampe verte) et restent infranchissables pour les larves tant qu'elles ne sont pas détruites. L'Ingénieur peut les réparer, même détruites.
 - **Les plateaux** sont des falaises auxquelles on accède par une rampe. En hauteur, on gagne +30 % de portée et +15 % de dégâts, et les larves de corps à corps ne peuvent pas vous atteindre. En revanche, les cracheuses et les artilleuses le peuvent.
 - **Balcons du Bionolab** : deux balcons sur le mur est, accessibles par un escalier intérieur, pour tirer en hauteur sur les larves qui approchent.
@@ -73,32 +82,52 @@ Les **points de recherche** 🧪 sont **communs** à toute l'équipe. Chaque lar
 | Portes renforcées (3 niv.) | +40 % de vie pour toutes les portes, réparées à neuf | 120 / 260 / 450 |
 | Recrues | Un 2e garde dans chaque tour de guet | 300 |
 | Gardes vétérans (3 niv.) | +35 % de dégâts et +20 % de cadence par niveau | 150 / 300 / 500 |
+| Tourelles de muraille (3 niv.) | +30 % de dégâts et +20 % de cadence par niveau | 150 / 300 / 500 |
+| Tourelles supplémentaires | Une 2e tourelle automatique à chaque porte | 250 |
+| Batteries anti-aériennes (4 niv.) | Niv. 1 : installe un anti-aérien derrière chaque porte intérieure (85 % de réussite). Puis précision 90 / 95 / 99 % et +20 % de cadence par niveau | 250 / 200 / 350 / 500 |
+| Mortiers de défense (4 niv.) | Niv. 1 : installe un mortier derrière chaque porte intérieure. Puis +30 % de dégâts, +15 % de rayon et +15 % de cadence par niveau | 300 / 250 / 400 / 600 |
 | Glu sur le chemin (3 niv.) | 2 flaques par niveau, au-delà du mur extérieur, qui ralentissent fortement les larves | 100 / 200 / 350 |
 | Longue-vue (3 niv.) | +15 % de portée de vue pour toute l'équipe par niveau (la caméra recule d'autant) | 120 / 240 / 400 |
-| Mercenaire (jusqu'à 4) | Un allié contrôlé par le serveur qui avance sur le chemin jusqu'à la prochaine tour ennemie encore debout, combat et revient se soigner au comptoir. Sans larve à portée, ils attaquent la tour ennemie la plus proche. Ils relèvent les joueurs à terre ; le Biomédic soigne les blessés (sérum, zone de soin, bulle, soin de groupe) | 250 / 350 / 450 / 550 |
+| Mercenaire (jusqu'à 6) | Un allié contrôlé par le serveur qui avance sur le chemin jusqu'à la prochaine tour ennemie encore debout, combat et revient se soigner au comptoir. Sans larve à portée, ils attaquent la tour ennemie la plus proche. Ils contournent les obstacles (rivières, balcons, murs du labo) grâce à une grille de navigation. Ils relèvent les joueurs à terre ; le Biomédic soigne les blessés (sérum, zone de soin, bulle, soin de groupe) | 500 / 700 / 900 / 1100 / 1300 / 1500 |
 
 ## Classes
 
 Elles sont classées par type dans l'écran de sélection.
 
-**🛡️ Tanks**
-- **Autoclave** : coups de vapeur, bouclier, provocation, charge, séisme.
+**Déblocage** : au départ, seuls le **Rempart**, le **Gunner**, le **Cryogéniste**, le **Biomédic** et l'**Ingénieur** sont jouables. Atteindre le niveau 20 avec un personnage débloque le suivant : Rempart → Bioréacteur, Gunner → Pyrotechnicien → Alchimiste, Cryogéniste → Généticien, Biomédic → Pharmacologue, Ingénieur → Radiologue. Le **Gérant** demande le niveau 20 avec deux personnages différents. Les déblocages sont mémorisés par pseudo sur le serveur (`data/progress.json`, non versionné) ; l'écran de sélection montre les personnages verrouillés (« ? ») et les pointillés de déblocage.
+
+**Évolutions (niveaux 30 à 50)** : au niveau 30, l'arbre de talents propose deux évolutions qui changent la mécanique d'un sort de base ; on peut prendre les deux. L'évolution du clic gauche se prend au bout de la branche **Puissance**, celle du clic droit au bout de la branche **Endurance** ; les points suivants la renforcent (5 rangs). Exemples : la Sulfateuse du Gunner, le Tourbillon du Rempart (blesse, repousse, détruit les projectiles), le Napalm et l'Embrasement du Pyrotechnicien. Les niveaux au-delà de 30 coûtent moins d'expérience et augmentent moins la puissance brute.
+
+**Compétences alternatives** : les cinq classes de base ont, pour chaque emplacement 1, 2 et 3, un second sort qui se débloque à un rang d'une branche de statistiques liée au sort. On peut apprendre les deux : le dernier appris remplace l'autre sur la touche, et un clic sur la case de l'autre dans l'arbre le rééquipe. Chacun a sa propre amélioration (« + », 3 rangs), qui ne compte que pour le sort équipé.
+
+| Classe | [1] | [2] | [3] |
+|---|---|---|---|
+| Gunner | Balles incendiaires (Cadence II) | Stimulant (Agilité II) | Barrage de mortier (Puissance IV) |
+| Rempart | Cri de ralliement (Vitalité II) | Grappin à vapeur (Agilité II) | Fournaise (Blindage II) |
+| Biomédic | Transfusion (Vitalité III) | Coup de fouet (Célérité II) | Ange gardien (Thérapie II) |
+| Cryogéniste | Stalagmites (Puissance III) | Glissade (Agilité II) | Comète de glace (Hypothermie II) |
+| Ingénieur | Barricade (Vitalité II) | Charge de démolition (Puissance II) | Méga-tourelle (Logistique II) |
+
+**🛡️ Défenseur**
+- **Rempart** : coups de vapeur, bouclier, provocation, charge, séisme.
 - **Bioréacteur** : une jauge de pression monte quand il encaisse ou frappe. Au-delà de 70 %, il frappe plus fort ; à 100 %, il surchauffe. La **Purge** libère toute la pression en une onde dont la puissance dépend de la jauge. Il dispose aussi d'un ancrage et d'un cœur de réacteur.
 
-**⚔️ Dégâts**
+**🎯 Dégâts à distance**
 - **Gunner** : pipette-blaster, grenade, rafale, roulade, tir perçant.
-- **Pyrotechnicien** : lance-flammes à carburant ; le feu se propage dans l'herbe. Son clic droit lance un **cocktail Molotov** qui laisse une nappe de feu, même sur le chemin. Il a aussi des barils de fluide, une propulsion et des feux d'artifice.
+- **Pyrotechnicien** : lance-flammes à volonté (pas de réservoir) ; le feu se propage dans l'herbe. Son clic droit lance un **cocktail Molotov** qui laisse une nappe de feu, même sur le chemin. Il a aussi des barils de fluide, une propulsion et des feux d'artifice.
 - **Alchimiste** : fioles rouges, bleues ou vertes (clic droit pour changer). Deux couleurs qui se touchent réagissent : rouge + bleu = vapeur explosive, bleu + vert = gel collant, rouge + vert = nuage acide, les trois = réaction en chaîne.
 
 **❄️ Contrôle**
 - **Cryogéniste** : jet d'azote, grenade cryogénique, gel, mur de glace, blizzard.
 - **Généticien** : il tire à la seringue (clic gauche). Son clic droit marque une larve pendant 8 s : elle subit +40 % de dégâts et, si elle meurt pendant ce temps (peu importe qui la tue), elle se relève dans son camp et y reste jusqu'à sa mort. 3 larves converties au maximum, +1 par rang de Reprogrammation. Il dispose aussi d'une mutation en brute, de phéromones et du clonage.
 
-**✚ Soutien & défense**
+**✚ Soin**
 - **Biomédic** : sérum, zone de soin, soin de groupe, bulle, défibrillateur.
 - **Pharmacologue** : il tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant. Deux produits donnent un cocktail, trois une overdose. Il a aussi un antidote, un nuage de dispersion et un sérum expérimental.
-- **Radiologue** : jusqu'à 3 émetteurs qui amplifient les dégâts, protègent avec un bouclier ou brouillent les larves et les tours. Trois émetteurs en triangle doublent l'effet à l'intérieur. Surcharge en ultime.
+
+**🔧 Améliorations**
 - **Ingénieur** : tourelles, réparation, mines, surcharge.
+- **Radiologue** : jusqu'à 3 émetteurs. Amplification : plus de dégâts pour les joueurs, plus de cadence pour les gardes, les soldats et les défenses automatiques. Protection : réduit les dégâts subis par les joueurs, gardes et soldats (−25 %, jusqu'à −60 % avec le triangle ou la surcharge). Brouillage : ralentit les larves et brouille les tours. Trois émetteurs en triangle doublent l'effet à l'intérieur. Surcharge en ultime.
 
 **👔 Commandement** (un seul joueur par partie)
 - **Gérant de laboratoire** : son bureau est une aile accolée au mur ouest du labo, on y entre depuis l'intérieur. **E** près du fauteuil pour s'asseoir ou se lever ; assis, il passe en **vue RTS**, dézoomée au maximum, avec la vision autour des soldats et de toutes les installations : labo, boutique, murailles, portes, tours de guet.
@@ -106,17 +135,13 @@ Elles sont classées par type dans l'écran de sélection.
   - Clic droit : attaque-déplacement. **Maj** + clic droit : déplacement simple. Clic droit sans sélection : point de ralliement.
   - **T** : tenir la position. **H** : recentrer sur la base. Touches de déplacement ou bords de l'écran : caméra.
   - **Groupes** : **Ctrl + chiffre** mémorise la sélection dans un groupe, le **chiffre** seul le resélectionne, deux appuis rapides centrent la caméra dessus.
-  - **Maj + 1-4** produisent des soldats contre des points de recherche 🧪 : Laborantin armé, Garde blindé, Cryo-soldat, Infirmier de terrain. Les trois derniers se débloquent dans les talents.
+  - **Maj + 1-5** produisent des soldats contre des points de recherche 🧪 : Laborantin (simple chercheur au petit pistolet, toujours disponible), Défenseur du labo, Garde blindé, Cryo-soldat, Infirmier de terrain.
+  - **Centre d'armement** : bouton de la vue RTS. Il se construit à un emplacement fixe entre les deux murailles, relié au chemin (100 🧪, 20 s). Construit, il débloque les **Défenseurs du labo** ; modernisé (240 🧪, 30 s), il change d'aspect, débloque les **Gardes blindés** et renforce ces deux soldats de 15 %. Ils sortent alors directement du centre.
+  - Le Cryo-soldat et l'Infirmier se débloquent dans les talents ; le premier talent, **Intendance**, rend soldats et centre 15 % moins chers et plus rapides à produire.
   - Effectif limité à 6 soldats, +2 par rang du talent « Effectifs ». D'autres talents renforcent chaque type.
   - Les **gardes des tours de guet** sont aussi sous son commandement. À leur poste, ils sont hors d'atteinte des larves de corps à corps, mais les tirs et les zones peuvent les blesser. Un garde tué réapparaît à son poste après 90 s.
   - **Expérience** : il gagne l'expérience des ennemis tués près de n'importe lequel de ses soldats ou gardes, comme s'il était sur place, ainsi que celle de tous les ennemis tués par ses soldats, où qu'ils soient.
   - Les soldats sont contrôlés uniquement par lui : il ne peut pas donner d'ordres aux joueurs.
-
-## 7ᵉ anniversaire de Bionomous 🎂
-
-- Un écran d'accueil animé : confettis, ballons, bougies.
-- Une bannière dans l'écran de sélection.
-- Une fête devant le Bionolab : guirlande, panneau, ballons, gâteau et cadeaux.
 
 ## Assets
 
@@ -127,13 +152,17 @@ Tant qu'il n'y a pas de fichier son, le jeu utilise des sons synthétisés.
 ## Admin et cheats
 
 Le premier joueur qui rejoint depuis le PC du serveur (`localhost` ou une adresse de cette machine) est **admin**. Son menu Échap a un bouton **Cheats** :
-expérience infinie (niveau 30 et tous les points de talent), argent infini, invincibilité, inciblable (les ennemis l'ignorent), sans brouillard de guerre, vol (traverse murs et obstacles), niveau de menace (−5 / −1 / +1 / +5) et vitesse de déplacement x1 à x5.
+expérience infinie (niveau 50 et tous les points de talent ; le passage du niveau 20 débloque le personnage suivant comme en jeu), tout débloquer (tous les personnages pour son pseudo), argent infini, invincibilité, inciblable (les ennemis l'ignorent), sans brouillard de guerre, vol (traverse murs et obstacles), niveau de menace (−5 / −1 / +1 / +5) et vitesse de déplacement x1 à x5.
 Si l'admin quitte la partie, le prochain joueur local à rejoindre le devient.
 
 ## Tests et debug
 
 - `python server.py 8080 --debug` active les commandes de test, via l'URL :
   `http://localhost:8080/?auto=Moi&cls=gunner&start=1&dbg={"tp":[9000,1200],"lvl":10,"threat":8}`
+- `&dbg={"def":n}` place près de la défense automatique n, `{"elob":n}` fait tomber n obus ennemis autour de soi (test de l'anti-aérien), `{"revive":1}` relève (invincibilité de 5 s), `{"sbag":n}` place près du muret de sacs de sable n, `{"emit":m}` (Radiologue) pose 3 émetteurs en triangle autour de soi en mode m (0 amplification, 1 protection, 2 brouillage).
 - `&esc=1` ouvre le menu Échap (et les cheats) au démarrage, `&tal=1` l'arbre de talents.
+- `dbg={"river":0,"end":"src"}` (ou `"hole"`) téléporte près de la source ou du gouffre d'une rivière (serveur lancé avec `--debug`).
+- `dbg={"armory":1}` place devant le centre d'armement et impose son niveau (0 à 2 ; -1 sans le changer).
+- `BD_PROGRESS=chemin.json python server.py 8090` utilise un autre fichier de progression (tests sans toucher aux vrais déblocages).
 - Autres clés de `dbg` : `"plateau":2` (téléporte sur un plateau), `"gate":0` (près d'une porte), `"tower":3` (près d'une tour), `"towers":1` (détruit toutes les tours).
 - `python tools/bots.py 3 localhost:8080 --start` connecte 3 bots qui avancent vers la mer et combattent.

@@ -9,10 +9,18 @@ const $ = (id) => document.getElementById(id);
 const cv = $('game'), mainCtx = cv.getContext('2d');
 let ctx = mainCtx; // réassigné temporairement pour dessiner le sol dans des tuiles en cache
 // décor plus terne que ce qui compte (joueurs, unités, larves, tours, effets) : même réglage pour le sol et les sprites de décor
-const DECO_FILTER = 'saturate(.62) brightness(.9)';
-const DECO_VEIL = 'rgba(120,120,110,.28)'; // voile ajouté aux volumes de décor dessinés en vectoriel (crêtes, garde-corps)
-const GROUND_FILTER = 'saturate(.62) brightness(.9)'; // appliqué une seule fois à chaque tuile de sol mise en cache
+// DULL : degré de ternissage du décor (0 = couleurs d'origine, 1 = gris)
+const DULL = 0.6;
+let DECO_FILTER = '', DECO_VEIL = '', GROUND_FILTER = '';
+function dullFilters() {
+  const d = Math.max(0, Math.min(1, DULL));
+  DECO_FILTER = d ? `saturate(${(1 - d).toFixed(2)}) brightness(${(1 - 0.26 * d).toFixed(3)})` : '';
+  GROUND_FILTER = DECO_FILTER; // appliqué une seule fois à chaque tuile de sol mise en cache
+  DECO_VEIL = `rgba(120,120,110,${(0.74 * d).toFixed(2)})`; // voile des volumes de décor vectoriels (crêtes, garde-corps)
+}
+dullFilters();
 function dullCanvas(cvs) { // atténue une toile sur place (coût unique, à la création de la tuile)
+  if (!GROUND_FILTER) return;
   const g = cvs.getContext('2d');
   g.save(); g.setTransform(1, 0, 0, 1, 0, 0); g.globalCompositeOperation = 'copy'; g.filter = GROUND_FILTER;
   g.drawImage(cvs, 0, 0); g.restore();
@@ -21,12 +29,12 @@ const mm = $('minimap'), mctx = mm.getContext('2d');
 
 const CLASS_INFO = {
   gunner: { name: 'Gunner', role: 'Dégâts à distance', desc: 'Tir rapide à la pipette-blaster, grenades, rafales et tir perçant. Le meilleur pour nettoyer les vagues et abattre les tours.' },
-  tank: { name: 'Autoclave', role: 'Tank', desc: 'Armure lourde et bouclier. Coups de vapeur en cône, provoque les larves pour protéger l\'équipe, charge et séisme étourdissant.' },
+  tank: { name: 'Rempart', role: 'Défenseur', desc: 'Armure lourde et bouclier. Coups de vapeur en cône, provoque les larves pour protéger l\'équipe, charge et séisme étourdissant.' },
   healer: { name: 'Biomédic', role: 'Soin', desc: 'Le sérum soigne les alliés touchés. Zones de soin, bulles protectrices et défibrillateur qui relève toute l\'équipe. La vie est rare : il est précieux !' },
   cryo: { name: 'Cryogéniste', role: 'Contrôle', desc: 'Jet d\'azote qui ralentit, grenade cryogénique qui gèle tout un groupe, murs de glace qui bloquent les larves et blizzard dévastateur.' },
   engineer: { name: 'Ingénieur', role: 'Défense', desc: 'Pose des tourelles automatiques et des mines, répare les portes et le labo. Idéal pour tenir une porte.' },
-  bioreactor: { name: 'Bioréacteur', role: 'Tank à surchauffe', desc: 'Encaisser et frapper fait monter sa jauge de pression : au-delà de 70 % il frappe plus fort, à 100 % il surchauffe. La Purge libère toute la pression en une onde dévastatrice — à déclencher au bon moment.' },
-  pyro: { name: 'Pyrotechnicien', role: 'Explosifs & feu', desc: 'Lance-flammes à carburant, cocktails Molotov qui laissent une nappe de feu (même sur le chemin), barils de fluide et feux d\'artifice. Le feu se propage dans l\'herbe… et ne fait pas de différence entre amis et ennemis.' },
+  bioreactor: { name: 'Bioréacteur', role: 'Défenseur à surchauffe', desc: 'Encaisser et frapper fait monter sa jauge de pression : au-delà de 70 % il frappe plus fort, à 100 % il surchauffe. La Purge libère toute la pression en une onde dévastatrice — à déclencher au bon moment.' },
+  pyro: { name: 'Pyrotechnicien', role: 'Explosifs & feu', desc: 'Lance-flammes à volonté, cocktails Molotov qui laissent une nappe de feu (même sur le chemin), barils de fluide et feux d\'artifice. Le feu se propage dans l\'herbe… et ne fait pas de différence entre amis et ennemis.' },
   alchemist: { name: 'Alchimiste', role: 'Combos chimiques', desc: 'Lance des fioles rouges, bleues ou vertes (clic droit pour changer). Deux couleurs qui se touchent réagissent : vapeur explosive, gel collant, nuage acide… et les trois ensemble, une réaction en chaîne.' },
   geneticist: { name: 'Généticien', role: 'Marionnettiste', desc: 'Son marqueur (clic droit) rend une larve vulnérable : si elle meurt dans les 8 s, elle se relève dans votre camp et combat pour vous jusqu\'à sa mort. Il fait muter ses larves en brutes, les clone et attire l\'essaim avec des phéromones.' },
   pharma: { name: 'Pharmacologue', role: 'Soutien à distance', desc: 'Tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant (clic droit pour changer). Deux produits = cocktail, trois = overdose ! Antidote, nuage de dispersion et sérum expérimental.' },
@@ -79,12 +87,27 @@ const playerColor = (id) => PCOLORS[(Object.keys(S.roster).indexOf(String(id)) +
 
 // ------------------------------------------------------------------ menu
 const CLASS_CATS = [
-  ['🛡️ Tanks', ['tank', 'bioreactor']],
-  ['⚔️ Dégâts', ['gunner', 'pyro', 'alchemist']],
+  ['🛡️ Défenseur', ['tank', 'bioreactor']],
+  ['🎯 Dégâts à distance', ['gunner', 'pyro', 'alchemist']],
   ['❄️ Contrôle', ['cryo', 'geneticist']],
-  ['✚ Soutien & défense', ['healer', 'pharma', 'radio', 'engineer']],
+  ['✚ Soin', ['healer', 'pharma']],
+  ['🔧 Améliorations', ['engineer', 'radio']],
   ['👔 Commandement', ['manager']],
 ];
+// déblocage : le niveau 20 d'un personnage débloque le suivant ; le Gérant demande deux personnages au niveau 20
+const BASE_CLASSES = ['tank', 'gunner', 'cryo', 'healer', 'engineer'];
+const UNLOCK_BY = { tank: 'bioreactor', gunner: 'pyro', pyro: 'alchemist', cryo: 'geneticist', healer: 'pharma', engineer: 'radio' };
+const UNLOCKED_FROM = Object.fromEntries(Object.entries(UNLOCK_BY).map(([a, b]) => [b, a]));
+function isUnlocked(k) { return (S.prog ? S.prog.unlocked : BASE_CLASSES).includes(k); }
+function unlockHint(k) {
+  if (k === 'manager') return `Niveau 20 avec 2 personnages (${S.prog ? new Set(S.prog.l30).size : 0}/2)`;
+  return `Niveau 20 en ${CLASS_INFO[UNLOCKED_FROM[k]]?.name || '?'}`;
+}
+let progTimer = 0;
+function askProg() { // personnages débloqués pour le pseudo saisi (mémorisés côté serveur)
+  clearTimeout(progTimer);
+  progTimer = setTimeout(() => send({ t: 'prog', name: $('name').value.trim() }), 250);
+}
 function buildMenu() {
   const box = $('classes');
   box.innerHTML = '';
@@ -94,18 +117,35 @@ function buildMenu() {
     sec.className = 'ccat';
     sec.innerHTML = `<div class="ccat-h">${cat}</div><div class="ccat-row"></div>`;
     const row = sec.querySelector('.ccat-row');
-    for (const k of list) {
+    list.forEach((k, i) => {
+      if (!isUnlocked(k) && UNLOCKED_FROM[k] && !isUnlocked(UNLOCKED_FROM[k])) { // suite cachée : juste un petit pointillé
+        const ln = document.createElement('div');
+        ln.className = 'ulink stub';
+        row.appendChild(ln);
+        return;
+      }
+      if (i > 0 && UNLOCKED_FROM[k] === list[i - 1]) { // pointillé : la case précédente débloque celle-ci
+        const ln = document.createElement('div');
+        ln.className = 'ulink' + (isUnlocked(k) ? ' on' : '');
+        ln.title = `${CLASS_INFO[list[i - 1]].name} niveau 20 → ${CLASS_INFO[k].name}`;
+        row.appendChild(ln);
+      }
       const d = document.createElement('div');
       const taken = k === 'manager' && (S.menuPlayers || []).some((q) => q.cls === 'manager');
-      if (taken && S.selCls === 'manager') S.selCls = 'gunner';
-      d.className = 'cls' + (k === S.selCls ? ' sel' : '') + (taken ? ' taken' : '');
-      d.innerHTML = `<img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><b>${CLASS_INFO[k].name}</b><small>${taken ? 'Déjà pris' : CLASS_INFO[k].role}</small>`;
-      d.onclick = () => { if (taken) return; S.selCls = k; buildMenu(); };
+      const locked = !isUnlocked(k);
+      if ((taken || locked) && S.selCls === k) S.selCls = 'gunner';
+      d.className = 'cls' + (k === S.selCls ? ' sel' : '') + (taken ? ' taken' : '') + (locked ? ' locked' : '');
+      d.innerHTML = locked
+        ? `<div class="lockimg"><img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><span>?</span></div><b>???</b><small>🔒 ${unlockHint(k)}</small>`
+        : `<img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><b>${CLASS_INFO[k].name}</b><small>${taken ? 'Déjà pris' : CLASS_INFO[k].role}</small>`;
+      d.onclick = () => { if (taken || locked) return; S.selCls = k; buildMenu(); };
       row.appendChild(d);
-    }
+    });
     box.appendChild(sec);
   }
   $('classDesc').textContent = CLASS_INFO[S.selCls].desc;
+  { const n = S.prog ? S.prog.unlocked.length : BASE_CLASSES.length, tot = Object.keys(CLASS_INFO).length;
+    $('progInfo').textContent = n < tot ? `${n} / ${tot} personnages débloqués pour ce pseudo · atteignez le niveau 20 pour en débloquer d'autres` : 'Tous les personnages sont débloqués pour ce pseudo'; }
   renderMenuTeam();
 }
 // joueurs déjà dans l'équipe, visibles pendant le choix de classe
@@ -116,33 +156,6 @@ function renderMenuTeam() {
       : '<div class="empty">Personne pour l’instant : vous serez le premier !</div>');
   if ($('menuTeam').innerHTML !== html) $('menuTeam').innerHTML = html;
 }
-// ---- anniversaire : confettis pour les écrans de menu
-const cfc = $('confetti'), cfx = cfc.getContext('2d');
-const CONF = [];
-const CONF_COLS = ['#ff5d5d', '#ffd34d', '#7dff8a', '#5aa0ff', '#c78bff', '#ff9a4d', '#3fe0d0', '#ffffff'];
-function confettiLoop(t) {
-  requestAnimationFrame(confettiLoop);
-  const on = !$('bday').classList.contains('hidden') || !$('menu').classList.contains('hidden') || !$('lobby').classList.contains('hidden');
-  if (!on) { if (CONF.length) { CONF.length = 0; cfx.clearRect(0, 0, cfc.width, cfc.height); } return; }
-  if (cfc.width !== innerWidth || cfc.height !== innerHeight) { cfc.width = innerWidth; cfc.height = innerHeight; }
-  const dense = !$('bday').classList.contains('hidden');
-  while (CONF.length < (dense ? 160 : 60)) CONF.push({ x: Math.random() * cfc.width, y: -20 - Math.random() * cfc.height, vy: 60 + Math.random() * 80, vx: -20 + Math.random() * 40, r: Math.random() * 6, vr: -3 + Math.random() * 6, w: 6 + Math.random() * 6, c: CONF_COLS[(Math.random() * 8) | 0], ph: Math.random() * 6 });
-  cfx.clearRect(0, 0, cfc.width, cfc.height);
-  for (const c of CONF) {
-    c.y += c.vy / 60; c.x += c.vx / 60 + Math.sin(t / 600 + c.ph) * 0.6; c.r += c.vr / 60;
-    if (c.y > cfc.height + 20) { c.y = -20; c.x = Math.random() * cfc.width; }
-    cfx.save(); cfx.translate(c.x, c.y); cfx.rotate(c.r); cfx.fillStyle = c.c; cfx.fillRect(-c.w / 2, -c.w / 4, c.w, c.w / 2 * Math.abs(Math.cos(t / 300 + c.ph)) + 1); cfx.restore();
-  }
-}
-requestAnimationFrame(confettiLoop);
-// ballons qui montent aussi derrière le menu et la salle de préparation
-for (const id of ['menu', 'lobby']) { const b = document.querySelector('#bday .balloons').cloneNode(true); $(id).insertBefore(b, $(id).children[1]); }
-$('bdayBtn').onclick = () => {
-  sfx.unlock(); setTimeout(() => sfx.play('level_up', 0.8), 120);
-  $('bday').classList.add('out'); setTimeout(() => $('bday').classList.add('hidden'), 800);
-  $('name').focus();
-};
-{ const q_ = new URLSearchParams(location.search); if (q_.get('auto') || q_.get('nosplash')) $('bday').classList.add('hidden'); }
 $('name').value = localStorage.getItem('bd_name') || '';
 try { S.selCls = localStorage.getItem('bd_cls') || 'gunner'; } catch (e) { }
 buildMenu();
@@ -151,9 +164,11 @@ $('joinBtn').onclick = () => {
   const name = $('name').value.trim() || 'Chercheur' + Math.floor(Math.random() * 100);
   try { localStorage.setItem('bd_name', name); localStorage.setItem('bd_cls', S.selCls); } catch (e) { }
   sfx.unlock();
+  if (!isUnlocked(S.selCls)) S.selCls = 'gunner';
   send({ t: 'join', name, cls: S.selCls });
 };
 $('name').addEventListener('keydown', (e) => { if (e.key === 'Enter') $('joinBtn').click(); });
+$('name').addEventListener('input', askProg);
 $('startBtn').onclick = () => send({ t: 'start' });
 $('restartBtn').onclick = () => send({ t: 'restart' });
 $('talBtn').onclick = () => toggleTalents();
@@ -194,6 +209,7 @@ $('escQual').addEventListener('click', (e) => {
   renderEsc();
 });
 $('escCheats').onclick = () => $('cheatPanel').classList.toggle('hidden');
+$('cheatUnlock').onclick = (e) => { e.stopPropagation(); send({ t: 'cheat', k: 'unlock' }); };
 $('cheatPanel').addEventListener('click', (e) => {
   const d = e.target.dataset || {}, ch = (S.me && S.me.ch) || {};
   if (d.c) send({ t: 'cheat', k: d.c, v: !ch[d.c] });
@@ -205,7 +221,12 @@ $('cheatPanel').addEventListener('click', (e) => {
 $('shopList').addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-buy]'); if (b && !b.disabled) { send({ t: 'buy', id: b.dataset.buy }); sfx.play('ui'); } });
 $('shopClose').onclick = () => toggleShop(false);
 $('talGrid').addEventListener('pointerdown', (e) => {
+  const zb = e.target.closest('[data-z]');
+  if (zb) { const z = Number(zb.dataset.z), g = $('talGrid'); if (z) zoomTal(z, g.clientWidth / 2, g.clientHeight / 2); else fitTalView(); return; }
+  const sw = e.target.closest('.rbox.swap'); // équiper l'autre sort de l'emplacement
+  if (sw) { send({ t: 'pick', slot: Number(sw.dataset.id[1]), v: sw.dataset.id[0] }); sfx.play('ui'); return; }
   const el = e.target.closest('.tal.can');
+  if (!el) { TV.drag = { mx: e.clientX, my: e.clientY, x: TV.x, y: TV.y }; return; }
   if (el) { send({ t: 'tal', id: el.dataset.id }); sfx.play('ui'); el.classList.remove('can'); setTimeout(() => { S.talHtml = ''; renderTalents(); }, 400); }
 });
 $('lvlBox').onclick = () => toggleTalents();
@@ -227,7 +248,7 @@ function onMsg(m) {
   switch (m.t) {
     case 'hello':
       if (S.you) backToMenu(); // personnage repris depuis un autre onglet
-      S.menuPlayers = m.players; S.menuPhase = m.phase; buildMenu();
+      S.menuPlayers = m.players; S.menuPhase = m.phase; buildMenu(); askProg();
       { // reprise automatique du personnage après un rafraîchissement / une coupure
         let tok = null; try { tok = localStorage.getItem('bd_token'); } catch (err) { }
         if (tok && !S.resumeTried && !new URLSearchParams(location.search).get('auto')) { S.resumeTried = true; send({ t: 'resume', token: tok }); }
@@ -262,6 +283,12 @@ function onMsg(m) {
     case 'pp': NET.rtt = NET.rtt ? NET.rtt * 0.7 + (performance.now() - m.c) * 0.3 : performance.now() - m.c; break;
     case 'chat': addChat(`<b style="color:${playerColorByName(m.name)}">${esc(m.name)}</b> : ${esc(m.m)}`); sfx.play('ui'); break;
     case 'end': showEnd(m); break;
+    case 'prog': // personnages débloqués (pour le pseudo du menu, ou après un niveau 30)
+      if (!S.you && m.name.trim().toLowerCase() !== $('name').value.trim().toLowerCase()) break;
+      S.prog = { unlocked: m.unlocked, l30: m.l30 };
+      if (!S.you) buildMenu();
+      break;
+    case 'locked': announce(`${CLASS_INFO[m.cls]?.name || m.cls} n'est pas encore débloqué pour ce pseudo`, '#ff8080'); break;
     case 'resume_fail': try { localStorage.removeItem('bd_token'); } catch (err) { } break;
   }
 }
@@ -343,9 +370,38 @@ function handleEvent(e) {
       S.projs.set(e.id, pr);
     } if (e.k === 'acid' && S.lastSnap) { let best = null, bd = 60; for (const l of S.lastSnap.l) { const d = Math.hypot(l[2] - e.x, l[3] - e.y); if (d < bd) { bd = d; best = l; } } if (best) an('l' + best[0]).atk = now; } if (e.k === 'acid') sfx.at('spit', e.x, e.y, 0.4); else if (e.k === 'tower') sfx.at('shoot_heavy', e.x, e.y, 0.5); break;
     case 'px': { const p = S.projs.get(e.id); if (p) { burst(e.x, e.y, projColor(p.k), 6, 120); S.projs.delete(e.id); } break; }
-    case 'lob': S.lobs.push({ ...e, t0: now }); sfx.at(e.k === 'mortar' ? 'mortar' : 'shoot_heavy', e.x0, e.y0, 0.6); break;
+    case 'lob': {
+      S.lobs.push({ ...e, t0: now }); sfx.at(e.k === 'mortar' ? 'mortar' : 'shoot_heavy', e.x0, e.y0, 0.6);
+      const dm = e.k === 'shell' && S.world?.m.defenses?.find((d) => Math.abs(d.x - e.x0) < 2 && Math.abs(d.y - 60 - e.y0) < 2);
+      if (dm) an('df' + dm.x + '_' + dm.y).fire = now; // recul du mortier
+      break;
+    }
+    case 'dfire': an('df' + e.x + '_' + e.y).fire = now; break; // tir d'une tourelle de muraille
+    case 'flak': { // tir anti-aérien sur un obus en vol
+      const l = S.lobs.find((q) => q.id === e.id);
+      an('df' + e.x + '_' + e.y).fire = now;
+      if (!l) break;
+      const tt = Math.min(1, (now - l.t0) / 1000 / l.d), lx = lerp(l.x0, l.x1, tt), ly = lerp(l.y0, l.y1, tt) - Math.sin(tt * Math.PI) * 220;
+      S.fx.push({ k: 'tracer', x0: e.x, y0: e.y - 96, x1: lx, y1: ly, t0: now, d: 220 });
+      sfx.at('shoot_heavy', e.x, e.y, 0.5);
+      if (e.h) {
+        S.lobs = S.lobs.filter((q) => q !== l);
+        burst(lx, ly, '#ffd34d', 14, 170); burst(lx, ly, '#555', 8, 90);
+        S.fx.push({ k: 'ring', x: lx, y: ly, r: 60, c: '#ffb347', t0: now, d: 300 });
+        sfx.at('explosion', lx, ly, 0.5);
+      } else burst(lx + 30, ly - 20, '#888', 6, 60);
+      break;
+    }
     case 'boom': {
-      const col = { molotov: '#ff7a2e', purge: '#f4f4f4', overheat: '#ff7a2e', barrel: '#ff8a3d', sticky: '#ffb347', jet: '#ffcf8a', firework: '#ffd34d', vapor: '#f0f0ff', gel: '#8fe8ff', acidcloud: '#a6ff3c', chain: '#c78bff', mutation: '#7dff8a', clone: '#3fe0d0', flask0: '#ff5d4d', flask1: '#4d9bff', flask2: '#5dd65d', flaskall: '#d9a8ff', pcloud0: '#ff6b6b', pcloud1: '#5aa0ff', pcloud2: '#7dff8a', cryonade: '#bff4ff', grenade: '#ffb347', mortar: '#b07bff', slam: '#e8d9a8', freeze: '#aef3ff', tower: '#7fd7ff', gate: '#ffb347', boss: '#ff7ad9', lab: '#ff5d5d', small: '#ccc' }[e.k] || '#fff';
+      if (e.k === 'whirl' || e.k === 'blaze' || e.k === 'scald') { // effets continus (4 fois par seconde) : visuels légers, sans traces au sol
+        const c = { whirl: '#e8f4ff', blaze: '#ff7a2e', scald: '#f4f4f4' }[e.k];
+        S.fx.push({ k: 'ring', x: e.x, y: e.y, r: e.r, c, t0: now, d: 300 });
+        burst(e.x, e.y, c, e.k === 'blaze' ? 12 : 6, e.r * 1.2);
+        if (e.k === 'blaze' && Math.random() < 0.4) sfx.at('explosion', e.x, e.y, 0.4);
+        if (e.k === 'whirl' && Math.random() < 0.3) sfx.at('shoot_heavy', e.x, e.y, 0.3);
+        break;
+      }
+      const col = { geyser: '#bfe9ff', cluster: '#ffb347', bomblet: '#ffcf8a', molotov: '#ff7a2e', purge: '#f4f4f4', overheat: '#ff7a2e', barrel: '#ff8a3d', sticky: '#ffb347', jet: '#ffcf8a', firework: '#ffd34d', vapor: '#f0f0ff', gel: '#8fe8ff', acidcloud: '#a6ff3c', chain: '#c78bff', mutation: '#7dff8a', clone: '#3fe0d0', flask0: '#ff5d4d', flask1: '#4d9bff', flask2: '#5dd65d', flaskall: '#d9a8ff', pcloud0: '#ff6b6b', pcloud1: '#5aa0ff', pcloud2: '#7dff8a', cryonade: '#bff4ff', grenade: '#ffb347', mortar: '#b07bff', slam: '#e8d9a8', freeze: '#aef3ff', tower: '#7fd7ff', gate: '#ffb347', boss: '#ff7ad9', lab: '#ff5d5d', small: '#ccc' }[e.k] || '#fff';
       S.fx.push({ k: 'ring', x: e.x, y: e.y, r: e.r, c: col, t0: now, d: 450 });
       burst(e.x, e.y, col, Math.min(40, 8 + e.r / 8), e.r * 2);
       if (e.k === 'freeze' || e.k === 'cryonade') sfx.at('freeze', e.x, e.y); else if (e.k === 'slam') sfx.at('shoot_heavy', e.x, e.y); else sfx.at('explosion', e.x, e.y);
@@ -371,6 +427,7 @@ function handleEvent(e) {
       if (e.k === 'sticky' || e.k === 'beacon' || e.k === 'barrel') sfx.at('build', e.x, e.y, 0.5);
       if (e.k === 'pheromone') sfx.at('emerge', e.x, e.y, 0.6);
       if (e.k === 'rally') sfx.at('taunt', e.x, e.y, 0.5);
+      if (e.k === 'cover') { burst(e.x, e.y, '#c8b48a', 10, 110); burst(e.x, e.y, '#a6ff3c', 4, 60); break; } // crachat arrêté par un abri
       S.fx.push({ ...e, k: 'fx_' + e.k, t0: now, d: 700 });
       if (e.k === 'dash') sfx.at('dash', e.x, e.y);
       if (e.k === 'taunt') sfx.at('taunt', e.x, e.y);
@@ -504,7 +561,7 @@ function updateHud(s) {
     $('hpTxt').textContent = `${meP[3]} / ${meP[4]}`;
     $('lvl').textContent = meP[7];
     const dm = $('downmsg');
-    $('highTag').classList.toggle('hidden', !(meP[8] & 16) || meP[6] !== 0);
+    renderBuffs(meP[6] === 0 ? meP[8] : 0);
     if (meP[6] === 1) {
       dm.classList.remove('hidden');
       const tdown = meP[11] || 0, left = Math.max(0, 60 - tdown);
@@ -534,21 +591,52 @@ function renderParty(s = S.lastSnap) {
     return `<div class="pm ${st === 1 ? 'down' : st === 2 ? 'dead' : ''}"><img src="assets/img/class_${r.cls}.png"><div class="info"><div class="nm" style="color:${nameColor(id)}">${esc(r.name)}${id === S.you ? ' (vous)' : ''} <small>niv ${p ? p[7] : 1}</small></div><div class="bar"><div style="width:${hp}%;background:${hp < 30 ? '#ff5d5d' : ''}"></div></div>${stTxt}</div></div>`;
   }).join('');
 }
+// l'emplacement n utilise-t-il l'alternative ? (même règle que le serveur : la dernière apprise ou celle choisie)
+function altOn(me, n) { const t = me?.tal || {}; return !!t['b' + n] && (!t['a' + n] || me.pick?.[n] === 'b'); }
+function slotDef(c, n) { // emplacement n (1..3) : sort de base ou compétence alternative choisie dans l'arbre
+  const alt = altOn(S.me, n) && c.talents.find((t) => t.id === 'b' + n);
+  return alt ? { icon: alt.icon, name: alt.name } : { icon: c.icons[n - 1], name: c.anames[n - 1] };
+}
 function buildAbilities() {
   const cls = S.roster[S.you]?.cls || S.selCls;
   const c = S.classes[cls];
+  S.abKey = cls + [1, 2, 3].map((n) => (altOn(S.me, n) ? 'b' : 'a')).join('');
   const defs = [
     { key: 'LMB', icon: `class_${cls}`, name: c.abil[0] },
     { key: 'RMB', icon: c.rmbIcon, name: c.abil[1] },
-    { key: '1', icon: c.icons[0], name: c.anames[0] },
-    { key: '2', icon: c.icons[1], name: c.anames[1] },
-    { key: '3', icon: c.icons[2], name: c.anames[2] },
+    ...[1, 2, 3].map((n) => ({ key: String(n), ...slotDef(c, n) })),
   ];
   $('abilities').innerHTML = defs.map((d, i) => `<div class="ab" id="ab${i}" data-tip="${esc(d.name)}"><img src="assets/img/${d.icon}.png"><span class="key">${d.key === 'LMB' ? '🖱G' : d.key === 'RMB' ? '🖱D' : d.key}</span><div class="cdo"></div><div class="cdt"></div></div>`).join('');
   for (const el of document.querySelectorAll('[data-tip]')) {
     el.onmouseenter = (e) => { const t = $('tooltip'); t.textContent = el.dataset.tip; t.classList.remove('hidden'); const r = el.getBoundingClientRect(); t.style.left = r.left + 'px'; t.style.top = (r.top - 34) + 'px'; };
     el.onmouseleave = () => $('tooltip').classList.add('hidden');
   }
+}
+// ---- buffs : icônes en bas à droite de la barre de sorts, détail au survol (bonus personnels et alliés, malus en rouge)
+const BUFFS = [ // [bit du joueur, icône, nom, détail, malus ?]
+  [131072, 'deco_sandwall', 'À couvert', 'Abrité derrière un obstacle bas : 3 crachats sur 4 qui le frôlent sont arrêtés. Les obus de mortier passent par-dessus.'],
+  [16, 'icon_st_sight', 'Position surélevée', '+40 % de vision, +30 % de portée et +15 % de dégâts ; hors d’atteinte des larves au corps à corps.'],
+  [32768, 'icon_revive', 'Invincible', 'Vous venez d’être relevé : aucun dégât pendant 5 s.'],
+  [262144, 'icon_angel', 'Ange gardien', 'Vous ne pouvez pas tomber à terre (il vous reste au moins 1 PV).'],
+  [1, 'icon_bubble', 'Bouclier', 'Un bouclier absorbe les dégâts jusqu’à épuisement.'],
+  [2, 'icon_shield', 'Bouclier du Rempart', '−65 % de dégâts subis.'],
+  [1024, 'icon_anchor', 'Ancrage', 'Inamovible, −40 % de dégâts subis ; attire les larves.'],
+  [65536, 'icon_shieldwave', 'Protection des émetteurs', 'Les émetteurs du Radiologue réduisent vos dégâts subis (−25 %, plus dans le triangle).'],
+  [2048, 'icon_amplify', 'Amplification des émetteurs', 'Les émetteurs du Radiologue augmentent vos dégâts (+25 %, plus dans le triangle).'],
+  [4, 'icon_burst', 'Rafale', 'Cadence de tir ×2,5.'],
+  [4096, 'icon_surge', 'Surpuissance', 'Puissance maximale : cœur de réacteur, grand œuvre ou surcharge en cours.'],
+  [64, 'icon_syringe', 'Adrénaline', '+35 % de vitesse de déplacement, −26 % de recharge des sorts.'],
+  [128, 'icon_st_pow', 'Stéroïde', '+40 % de dégâts, mais +15 % de dégâts subis (sans sérum).'],
+  [256, 'icon_antidote', 'Anesthésiant', '−50 % de dégâts subis, −25 % de vitesse.'],
+  [8192, 'icon_st_spd', 'Fatigue', 'Contrecoup de l’adrénaline : −20 % de vitesse.', true],
+  [512, 'icon_slam', 'Étourdi', 'Vous ne pouvez ni bouger ni attaquer.', true],
+];
+let buffKey = -1;
+function renderBuffs(fl) {
+  if (fl === buffKey) return;
+  buffKey = fl;
+  $('buffs').innerHTML = BUFFS.filter((b) => fl & b[0]).map(([, ic, nm, ds, bad]) =>
+    `<div class="buff${bad ? ' bad' : ''}"><img src="assets/img/${ic}.png" onerror="this.style.visibility='hidden'"><div class="btip"><b>${esc(nm)}</b><br>${esc(ds)}</div></div>`).join('');
 }
 function updateMeHud() {
   const m = S.me;
@@ -557,10 +645,9 @@ function updateMeHud() {
     const meP = S.lastSnap?.pm.get(S.you), cls = S.roster[S.you]?.cls, v = meP ? meP[12] || 0 : 0, sp = $('special');
     const TXT = {
       bioreactor: () => `Pression <b style="color:${v > 90 ? '#ff3c3c' : v > 70 ? '#ff9a4d' : '#7fd7ff'}">${v}%</b>${v > 70 ? ' · PUISSANCE' : ''}`,
-      pyro: () => `Carburant <b>${v}%</b>`,
       alchemist: () => `Fiole : <b style="color:${['#ff5d4d', '#4d9bff', '#5dd65d'][v]}">${['ROUGE', 'BLEUE', 'VERTE'][v]}</b> (clic droit pour changer)`,
       pharma: () => `Produit : <b style="color:${['#ff6b6b', '#5aa0ff', '#7dff8a'][v]}">${['Adrénaline', 'Stéroïde', 'Anesthésiant'][v]}</b> (clic droit pour changer)`,
-      radio: () => `Mode des émetteurs : <b style="color:${['#ff6b6b', '#5aa0ff', '#e6e678'][v]}">${['Amplification', 'Bouclier', 'Brouillage'][v]}</b>`,
+      radio: () => `Mode des émetteurs : <b style="color:${['#ff6b6b', '#5aa0ff', '#e6e678'][v]}">${['Amplification', 'Protection', 'Brouillage'][v]}</b>`,
       geneticist: () => `Larves converties : <b style="color:#7dff8a">${(m.conv || [0, 3])[0]} / ${(m.conv || [0, 3])[1]}</b> · une larve marquée (clic droit) qui meurt dans les 8 s rejoint votre camp`,
     }[cls];
     sp.classList.toggle('hidden', !TXT);
@@ -569,10 +656,11 @@ function updateMeHud() {
   $('tpts').textContent = m.pts > 0 ? '+' + m.pts : '';
   $('talBtn').classList.toggle('glow', m.pts > 0);
   $('talBtn').textContent = m.pts > 0 ? `Talents (Tab) · ${m.pts} point${m.pts > 1 ? 's' : ''}` : 'Talents (Tab)';
+  { const cls = S.roster[S.you]?.cls; if (cls && S.abKey !== cls + [1, 2, 3].map((n) => (altOn(m, n) ? 'b' : 'a')).join('')) buildAbilities(); }
   for (let i = 0; i < 5; i++) {
     const el = document.getElementById('ab' + i);
     if (!el) continue;
-    const locked = i >= 2 && !m.tal['a' + (i - 1)];
+    const locked = i === 1 ? !m.tal.r0 : i >= 2 && !m.tal['a' + (i - 1)] && !m.tal['b' + (i - 1)];
     el.classList.toggle('locked', locked);
     const cd = m.cd[i], max = m.cdm[i];
     el.querySelector('.cdo').style.setProperty('--p', (cd > 0 && i > 0 ? 100 * cd / max : 0) + '%');
@@ -583,47 +671,181 @@ function updateMeHud() {
 }
 
 // ------------------------------------------------------------------ talents
+// arbre de talents : chaque rang est une case ; un talent enfant part d'un rang précis de son parent (embranchement)
+// la vue se déplace en glissant (clic maintenu) et se zoome à la molette
+const ROMAN = ['I', 'II', 'III', 'IV', 'V', 'VI'];
+const reqList = (t) => (t.req ? (Array.isArray(t.req) ? t.req : [t.req]) : []);
+function talCheck(t, tal, lvl, tree) { // même règle que le serveur (tal_ok) ; renvoie '' si le rang suivant est prenable, sinon la raison
+  const r = tal[t.id] || 0, nm = (id) => tree.find((q) => q.id === id)?.name || id;
+  if (r >= t.max) return 'max';
+  if (t.excl && (tal[t.excl] || 0) > 0) return `Exclusif avec ${nm(t.excl)}`;
+  if (lvl < (t.lvl || 1)) return `Niveau ${t.lvl} requis`;
+  const rq = reqList(t);
+  if (rq.length && !rq.some((q) => (tal[q] || 0) >= (t.reqr || 1))) return `Requiert ${rq.map(nm).join(' ou ')}${(t.reqr || 1) > 1 ? ' rang ' + t.reqr : ''}`;
+  if (t.need && !t.need.some((q) => (tal[q] || 0) > 0)) return `Requiert ${t.need.map(nm).join(' ou ')}`;
+  return '';
+}
+const TV = { x: 30, y: 20, z: 1, w: 0, h: 0, drag: null }; // vue de l'arbre (déplacement / zoom)
+function applyTalView() {
+  const inner = document.querySelector('#talGrid .tinner');
+  if (inner) inner.style.transform = `translate(${TV.x}px,${TV.y}px) scale(${TV.z})`;
+}
 function renderTalents() {
   const cls = S.roster[S.you]?.cls;
   if (!cls || !S.me) return;
-  const tree = S.classes[cls].talents;
+  const tree = S.classes[cls].talents, tal = S.me.tal;
   const lvl = S.lastSnap?.pm.get(S.you)?.[7] || 1;
   { const ci = CLASS_INFO[cls]; const dh = (ci ? `<b>${esc(ci.role)}</b> · ${esc(ci.desc)}` : '') + (CLASS_EXTRA[cls] || ''); const td = $('talDesc'); if (td.dataset.cls !== cls) { td.dataset.cls = cls; td.innerHTML = dh; } }
   $('talPts').innerHTML = `— <b class="tcls">${esc(CLASS_INFO[cls]?.name || cls)}</b> — ${S.me.pts} point${S.me.pts > 1 ? 's' : ''} disponible${S.me.pts > 1 ? 's' : ''}`;
-  // arbre : un talent n'est affiché que s'il n'a pas de parent ou si son parent est débloqué
-  const owned = (id) => (S.me.tal[id] || 0) > 0;
-  const shown = tree.filter((t) => !t.req || owned(t.req));
-  const CW = 168, RH = 118, X0 = 24, Y0 = 46 + 150; // la bande du haut montre les sorts de base
-  const pos = (t) => [X0 + t.col * CW, Y0 + t.row * RH];
-  let svg = '';
-  for (const t of shown) if (t.req) {
-    const par = tree.find((q) => q.id === t.req);
-    const [x1, y1] = pos(par), [x2, y2] = pos(t);
-    const on = owned(t.id);
-    svg += `<path d="M${x1 + 70},${y1 + 84} C${x1 + 70},${y1 + 104} ${x2 + 70},${y2 - 20} ${x2 + 70},${y2}" class="${on ? 'on' : ''}"/>`;
+  const BW = 66, BS = 76, IND = 30, RH = 106, COLW = 560, X0 = 10, Y0 = 10, HDR = 24;
+  const rank = (id) => tal[id] || 0;
+  const kids = (id) => tree.filter((t) => reqList(t)[0] === id).sort((a, b) => (a.reqr || 1) - (b.reqr || 1));
+  const visible = (t) => { const p = reqList(t); return !p.length || p.some((q) => rank(q) >= (t.reqr || 1)) || rank(t.id) > 0; };
+  // talent à deux prérequis (parent + « need ») : sa case est toujours visible, mais il reste masqué tant qu'ils ne sont pas remplis
+  const dual = (t) => !!(t.need && t.need.length);
+  const revealed = (t) => rank(t.id) > 0 || (visible(t) && (!dual(t) || t.need.some((q) => rank(q) > 0)));
+  const nm = (id) => tree.find((q) => q.id === id)?.name || id;
+  const pos = {}; // position de la première case de chaque talent affiché
+  let svg = '', nodes = '', right = 0;
+  const place = (t, x, y) => { // dessine la ligne du talent puis ses enfants ; renvoie le y suivant
+    pos[t.id] = { x, y: y + HDR };
+    const mask = !revealed(t);
+    if (mask) { // case visible mais contenu caché
+      const reqTxt = `Requiert ${reqList(t).map(nm).join(' ou ')}${(t.reqr || 1) > 1 ? ' rang ' + t.reqr : ''} et ${t.need.map(nm).join(' ou ')}`;
+      nodes += `<div class="trow-h mask" style="left:${x}px;top:${y}px">??? <small>0/${t.max}</small></div>`;
+      nodes += `<div class="tal rbox future mask" data-id="${t.id}" style="left:${x}px;top:${y + HDR}px"><span class="qm">?</span>` +
+        `<div class="tdesc"><b>Compétence cachée</b><br><b class="why">🔒 ${esc(reqTxt)}</b></div></div>`;
+      right = Math.max(right, x + BW);
+      return y + RH;
+    }
+    const r = rank(t.id), why = talCheck(t, tal, lvl, tree), can = !why && S.me.pts > 0;
+    const excl = false, lvlLock = lvl < (t.lvl || 1);
+    // sort d'origine / alternative d'un même emplacement : si on possède les deux, on choisit lequel est équipé
+    const slotN = /^[ab][123]$/.test(t.id) ? Number(t.id[1]) : 0, both = slotN && rank('a' + slotN) && rank('b' + slotN);
+    const equipped = slotN && r > 0 && (t.id[0] === 'b') === altOn(S.me, slotN);
+    const swap = both && !equipped;
+    const tag = t.base ? 'Acquis' : both ? (equipped ? 'Équipé' : 'Cliquer pour équiper') : lvlLock ? `Niv ${t.lvl}` : t.alt ? `Alternative [${t.alt}]` : '';
+    nodes += `<div class="trow-h${excl ? ' off' : ''}${t.evo ? ' evo' : ''}${t.alt ? ' alt' : ''}" style="left:${x}px;top:${y}px">${esc(t.name)} <small>${r}/${t.max}</small>${tag ? ` <i>${esc(tag)}</i>` : ''}</div>`;
+    for (let k = 1; k <= t.max; k++) {
+      const st = k <= r ? 'own' : k === r + 1 ? (can ? 'can' : 'next') : 'future';
+      const lockTxt = k === r + 1 && why && why !== 'max' ? `<br><b class="why">🔒 ${esc(why)}</b>` : k === r + 1 && !why && S.me.pts <= 0 ? '<br><b class="why">Aucun point disponible</b>' : '';
+      const bx = x + (k - 1) * BS;
+      right = Math.max(right, bx + BW);
+      const act = /^(l0|r0|[ab][123])$/.test(t.id); // sort actif (clic gauche/droit, touches 1 à 3)
+      nodes += `<div class="tal rbox ${st}${excl ? ' off' : ''}${t.evo ? ' evo' : ''}${t.alt ? ' alt' : ''}${swap ? ' swap' : ''}${both && equipped ? ' eq' : ''}${act ? ' act' : ''}" data-id="${t.id}" style="left:${bx}px;top:${y + HDR}px">` +
+        `<img src="assets/img/${t.icon || 'class_' + cls}.png" onerror="this.style.visibility='hidden'"><span class="rn">${t.max > 1 ? ROMAN[k - 1] : ''}</span>` +
+        `<div class="tdesc"><b>${esc(t.name)}${t.max > 1 ? ' ' + ROMAN[k - 1] : ''}</b><br>${esc(t.desc)}${lockTxt}</div></div>`;
+    }
+    let ny = y + RH;
+    for (const c of kids(t.id)) {
+      const k = c.reqr || 1, bx = x + (k - 1) * BS + BW / 2, by = y + HDR + BW;
+      if (!visible(c) && !dual(c)) { // la suite reste cachée : petit pointillé sous la case d'où elle partira
+        svg += `<path class="stub" d="M${bx},${by + 2} L${bx},${by + 16}"/><circle class="stubdot" cx="${bx}" cy="${by + 21}" r="3.5"/>`;
+        continue;
+      }
+      const cx = bx + IND - 12, cy = ny + HDR + BW / 2;
+      const on = rank(t.id) >= k;
+      svg += `<path class="${on ? 'on' : ''}" marker-end="url(#${on ? 'tarrOn' : 'tarr'})" d="M${bx},${by} L${bx},${cy} L${cx - 7},${cy}"/>`;
+      ny = place(c, cx, ny);
+    }
+    return ny;
+  };
+  // trois colonnes (sans titres) : techniques et sorts de base · puissance puis cadence/vue · endurance
+  const cols = [['tech'], ['pow', 'cad'], ['end']];
+  let bottom = 0;
+  cols.forEach((secs, ci) => {
+    const x = X0 + ci * COLW;
+    let y = Y0;
+    for (const sec of secs) {
+      for (const t of tree.filter((q) => q.sec === sec)) y = place(t, x, y);
+      y += 40;
+    }
+    bottom = Math.max(bottom, y);
+  });
+  // flèches des autres prérequis (second parent possible, prérequis supplémentaire) : du prérequis vers le talent
+  for (const t of tree) {
+    const tp = pos[t.id];
+    if (!tp) continue;
+    const extra = [...reqList(t).slice(1).map((q) => [q, t.reqr || 1]), ...(t.need || []).map((q) => [q, 1])];
+    for (const [q, k] of extra) {
+      const sp = pos[q];
+      if (!sp) continue;
+      const bx = sp.x + (Math.min(k, tree.find((o) => o.id === q)?.max || 1) - 1) * BS;
+      const fwd = tp.x >= bx + BW - 10;
+      const sx = fwd ? bx + BW : bx, sy = sp.y + BW / 2, ex = fwd ? tp.x - 7 : tp.x + BW + 7, ey = tp.y + BW / 2;
+      const d = Math.max(50, Math.abs(ex - sx) / 2) * (fwd ? 1 : -1);
+      const on = rank(q) >= k;
+      svg += `<path class="x${on ? ' on' : ''}" marker-end="url(#${on ? 'tarrOn' : 'tarr'})" d="M${sx},${sy} C${sx + d},${sy} ${ex - d},${ey} ${ex},${ey}"/>`;
+    }
   }
-  // talent visible non acquis qui a une suite : petit pointillé (la suite reste cachée)
-  for (const t of shown) if (!owned(t.id) && tree.some((q) => q.req === t.id)) {
-    const [x, y] = pos(t);
-    svg += `<path class="stub" d="M${x + 70},${y + 86} L${x + 70},${y + 112}"/><circle class="stubdot" cx="${x + 70}" cy="${y + 117}" r="3"/>`;
+  TV.w = Math.max(right, X0 + 3 * COLW - 100) + 20; TV.h = bottom;
+  const defs = '<defs>' + [['tarr', 'rgba(160,200,210,.75)'], ['tarrOn', '#ffd34d']].map(([id, c]) =>
+    `<marker id="${id}" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="4" markerHeight="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" style="fill:${c};stroke:none"/></marker>`).join('') + '</defs>';
+  const html = `<div class="tinner" style="width:${TV.w}px;height:${TV.h}px"><svg class="tlinks" width="${TV.w}" height="${TV.h}">${defs}${svg}</svg>${nodes}</div>` +
+    '<div class="tzoom"><button data-z="1.2">＋</button><button data-z="0.83">－</button><button data-z="0">⟲</button></div>';
+  const g = $('talGrid');
+  if (html !== S.talHtml) { S.talHtml = html; g.innerHTML = html; if (talTip.style.display === 'block') showTalTip(g.querySelector('.rbox:hover')); }
+  applyTalView();
+}
+function fitTalView() { // vue d'ensemble : tout l'arbre tient dans la fenêtre (sans trop rétrécir)
+  const g = $('talGrid'), W = g.clientWidth, H = g.clientHeight;
+  if (!TV.w || !W) return;
+  TV.z = Math.max(0.55, Math.min(1.25, W / TV.w, H / Math.min(TV.h, 900)));
+  TV.x = Math.max(10, (W - TV.w * TV.z) / 2); TV.y = 10;
+  applyTalView();
+}
+function zoomTal(f, cx, cy) {
+  const nz = Math.max(0.4, Math.min(2.2, TV.z * f));
+  TV.x = cx - (cx - TV.x) * nz / TV.z; TV.y = cy - (cy - TV.y) * nz / TV.z; TV.z = nz;
+  applyTalView();
+}
+$('talGrid').addEventListener('wheel', (e) => {
+  e.preventDefault(); e.stopPropagation();
+  const r = $('talGrid').getBoundingClientRect();
+  zoomTal(e.deltaY < 0 ? 1.12 : 1 / 1.12, e.clientX - r.left, e.clientY - r.top);
+}, { passive: false });
+$('talGrid').addEventListener('pointermove', (e) => {
+  if (!TV.drag) return;
+  TV.x = TV.drag.x + e.clientX - TV.drag.mx; TV.y = TV.drag.y + e.clientY - TV.drag.my;
+  if (Math.abs(e.clientX - TV.drag.mx) + Math.abs(e.clientY - TV.drag.my) > 4) $('talGrid').classList.add('panning');
+  applyTalView();
+});
+const endTalDrag = () => { TV.drag = null; $('talGrid').classList.remove('panning'); };
+// info-bulle de l'arbre : un seul élément flottant, toujours au premier plan (plus de description cachée derrière un titre ou une icône)
+const talTip = document.createElement('div');
+talTip.className = 'taltip'; document.body.appendChild(talTip);
+function showTalTip(box) {
+  const d = box?.querySelector('.tdesc');
+  if (!d || TV.drag || !S.talentsOpen) { talTip.style.display = 'none'; return; }
+  talTip.innerHTML = d.innerHTML; talTip.style.display = 'block';
+  const r = box.getBoundingClientRect(), w = talTip.offsetWidth, h = talTip.offsetHeight;
+  let x = r.left + r.width / 2 - w / 2, y = r.bottom + 8;
+  if (y + h > innerHeight - 8) y = r.top - h - 8;
+  talTip.style.left = Math.max(8, Math.min(innerWidth - w - 8, x)) + 'px'; talTip.style.top = Math.max(8, y) + 'px';
+}
+$('talGrid').addEventListener('pointerover', (e) => showTalTip(e.target.closest('.rbox')));
+$('talGrid').addEventListener('pointerleave', () => { talTip.style.display = 'none'; });
+$('talGrid').addEventListener('wheel', () => { talTip.style.display = 'none'; }, { passive: true });
+$('talGrid').addEventListener('pointerup', endTalDrag);
+$('talGrid').addEventListener('pointerleave', endTalDrag);
+// sorts lancés en cloche : [emplacement, portée maximale, rayon d'impact]
+const THROWS = { gunner: [1, 520, 125], cryo: [1, 520, 140], pyro: [1, 480, 110], alchemist: [0, 520, 90] };
+function drawThrowMarker(now) {
+  const cls = S.roster[S.you]?.cls, th = THROWS[cls], me = S.pred;
+  if (!th || !me || !S.me || S.rts || (th[0] === 1 && !S.me.tal.r0)) return;
+  const wm = screenToWorld(S.mouse.x, S.mouse.y), dx = wm.x - me.x, dy = wm.y - me.y, d = Math.hypot(dx, dy);
+  const far = d > th[1], k = far ? th[1] / d : 1, tx = me.x + dx * k, ty = me.y + dy * k;
+  ctx.save();
+  if (far) { // au-delà de la portée : on montre la limite
+    ctx.strokeStyle = 'rgba(255,170,80,.35)'; ctx.lineWidth = 3; ctx.setLineDash([10, 12]);
+    ctx.beginPath(); ctx.arc(me.x, me.y, th[1], Math.atan2(dy, dx) - 0.5, Math.atan2(dy, dx) + 0.5); ctx.stroke();
   }
-  const heads = [['Techniques', 0, 3], ['Puissance', 3, 1], ['Endurance', 4, 1], ['Cadence & vue', 5, 1]]
-    .map(([n, c, w]) => `<div class="thead" style="top:${Y0 - 42}px;left:${X0 + c * CW}px;width:${w * CW - 28}px">${n}</div>`).join('');
-  const cdef = S.classes[cls], base = cdef.base || ['', ''];
-  const baseHtml = `<div class="thead" style="top:4px;left:${X0}px;width:${6 * CW - 28}px">Sorts de base (acquis)</div>` +
-    [[`class_${cls}`, cdef.abil[0], '🖱 Clic gauche', base[0]], [cdef.rmbIcon, cdef.abil[1], '🖱 Clic droit', base[1]]].map(([ic, nm, key, d], i) =>
-      `<div class="tbase" style="left:${X0 + i * 3 * CW}px;width:${3 * CW - 28}px"><img src="assets/img/${ic}.png"><div><div class="tn">${esc(nm)} <small>${key}</small></div><div class="tbd">${esc(d)}</div></div></div>`).join('');
-  const nodes = shown.map((t) => {
-    const r = S.me.tal[t.id] || 0;
-    const lvlOk = lvl >= (t.lvl || 1);
-    const can = S.me.pts > 0 && r < t.max && lvlOk;
-    const cl = r >= t.max ? 'maxed' : can ? 'can' : !lvlOk ? 'locked' : r > 0 ? 'part' : '';
-    const [x, y] = pos(t);
-    const pips = Array.from({ length: t.max }, (_, k) => `<i class="${k < r ? 'f' : ''}"></i>`).join('');
-    return `<div class="tal tnode ${cl}" data-id="${t.id}" style="left:${x}px;top:${y}px"><img src="assets/img/${t.icon || 'class_' + cls}.png"><div class="tn">${esc(t.name)}</div><div class="pips">${pips}</div>${!lvlOk ? `<div class="tlvl">Niv ${t.lvl}</div>` : ''}<div class="tdesc">${esc(t.desc)}${!lvlOk ? ' · niveau ' + t.lvl + ' requis' : ''}</div></div>`;
-  }).join('');
-  const html = `<svg class="tlinks" width="${X0 * 2 + 6 * CW}" height="${Y0 + 4 * RH + 20}">${svg}</svg>${baseHtml}${heads}${nodes}`;
-  if (html !== S.talHtml) { S.talHtml = html; $('talGrid').innerHTML = html; }
+  ctx.setLineDash([8, 8]); ctx.lineDashOffset = -now / 60;
+  ctx.strokeStyle = far ? 'rgba(255,170,80,.8)' : 'rgba(255,255,255,.28)'; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(tx, ty, th[2], 0, 7); ctx.stroke();
+  ctx.setLineDash([]); ctx.fillStyle = far ? 'rgba(255,170,80,.9)' : 'rgba(255,255,255,.6)';
+  ctx.beginPath(); ctx.arc(tx, ty, 6, 0, 7); ctx.fill();
+  ctx.restore();
 }
 function nearVendor() {
   const m = S.map;
@@ -649,11 +871,21 @@ function renderShop() {
   if (html !== S.shopHtml) { S.shopHtml = html; $('shopList').innerHTML = html; }
 }
 // ---------------------------------------------------------------- vue stratégique (Gérant)
-const UNIT_SPR = ['unit_rifle', 'unit_heavy', 'unit_cryo', 'unit_medic', 'unit_guard'];
-const UNIT_FALLBACK = [['class_gunner', 'saturate(.3) brightness(.9)'], ['class_tank', 'saturate(.4)'], ['class_cryo', 'saturate(.5)'], ['class_healer', 'saturate(.6)'], ['class_gunner', 'hue-rotate(185deg) saturate(.7)']];
+const UNIT_SPR = ['unit_rifle', 'unit_heavy', 'unit_cryo', 'unit_medic', 'unit_guard', 'unit_lab']; // index = type envoyé par le serveur
+const UNIT_FALLBACK = [['class_gunner', 'saturate(.3) brightness(.9)'], ['class_tank', 'saturate(.4)'], ['class_cryo', 'saturate(.5)'], ['class_healer', 'saturate(.6)'], ['class_gunner', 'hue-rotate(185deg) saturate(.7)'], ['class_healer', 'saturate(.2) brightness(1.1)']];
+const UNIT_TYPE_IDS = ['rifle', 'heavy', 'cryo', 'medic', 'guard', 'lab'];
+const ARMORY_COST = [100, 240], ARMORY_TIME = [20, 30];
+function supplyMul() { const t = S.me?.tal || {}; return t.a1 ? 1 - 0.15 * (1 + 0.25 * (t.a1p || 0)) : 1; } // Intendance
 function nearSeat() {
   const o = S.map?.office;
   return !!(o && S.pred && Math.hypot(S.pred.x - o.seat[0], S.pred.y - o.seat[1]) < 90);
+}
+// anneaux au sol des émetteurs du Radiologue (1 amplification rouge, 2 protection bleue)
+function radioRing(bits, x, y, rx, ry, now) {
+  if (!bits) return;
+  const pul = 0.55 + Math.sin(now / 150) * 0.2;
+  if (bits & 1) { ctx.strokeStyle = `rgba(255,90,90,${pul})`; ctx.lineWidth = 2; ctx.setLineDash([6, 5]); ctx.beginPath(); ctx.ellipse(x, y, rx, ry, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  if (bits & 2) { ctx.strokeStyle = `rgba(90,160,255,${pul})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y, rx * 1.1, ry * 1.1, 0, 0, 7); ctx.stroke(); }
 }
 function drawUnit(u, x, y, now) {
   const [uid, ut, , , ua, uhp, uown] = u;
@@ -665,12 +897,13 @@ function drawUnit(u, x, y, now) {
   const sel = S.rts && S.rts.sel.has(uid), mine = uown === S.you || (uown === null && S.roster[S.you]?.cls === 'manager');
   ctx.strokeStyle = sel ? '#7dff8a' : mine ? 'rgba(125,255,138,.45)' : 'rgba(200,220,255,.35)'; ctx.lineWidth = sel ? 3 : 2;
   ctx.beginPath(); ctx.ellipse(x, y, H * 0.32, H * 0.12, 0, 0, 7); ctx.stroke();
+  radioRing(u[8], x, y, H * 0.42, H * 0.16, now);
   let spr = UNIT_SPR[ut], filt;
   if (!IMG[spr]) { [spr, filt] = UNIT_FALLBACK[ut]; }
   const im = IMG[spr];
   if (im) { const w = im.width * H / im.height, bob = moving ? Math.abs(Math.sin(A.ph / 14)) * 3 : 0; drawSprite(spr, x, y - bob, w, { flip: Math.cos(ua) < 0, filter: filt }); }
   if (A.fire && now - A.fire < 80) { ctx.fillStyle = 'rgba(255,230,120,.9)'; ctx.beginPath(); ctx.arc(x + Math.cos(ua) * H * 0.45, y - H * 0.42 + Math.sin(ua) * 8, 5, 0, 7); ctx.fill(); }
-  label(ut === 4 ? (u[7] ? 'Garde' : 'Garde (hors poste)') : (S.unitDefs?.[ut]?.name || 'Soldat'), x, y - H - 14, soldierColor(), 11);
+  label(ut === 4 ? (u[7] ? 'Garde' : 'Garde (hors poste)') : (S.unitDefs?.find((d) => d.id === UNIT_TYPE_IDS[ut])?.name || 'Soldat'), x, y - H - 14, soldierColor(), 11);
   hpBar(x, y - H - 6, 36, uhp / 100, '#7dff8a', 4);
 }
 const RTS_ZMIN = 0.24; // vue stratégique : dézoom maximal par défaut
@@ -735,7 +968,7 @@ function rtsKey(e) {
   if (e.code === 'Space') { for (const u of myUnits()) S.rts.sel.add(u[0]); renderRts(); e.preventDefault(); }
   if (e.code === 'KeyH') { S.rts.cam.x = S.map.lab[0]; S.rts.cam.y = S.map.lab[1]; }
   // groupes : Ctrl + chiffre = mémoriser la sélection ; chiffre = sélectionner le groupe (deux fois = centrer la caméra)
-  // production : Maj + 1-4
+  // production : Maj + 1-5
   const g = /^(Digit|Numpad)([0-9])$/.exec(e.code);
   if (!g) return;
   const k = Number(g[2]);
@@ -772,20 +1005,32 @@ function renderRts() {
   const q = me.q || [];
   const cur = q.length ? S.unitDefs.find((d) => d.id === q[0]) : null;
   const prog = cur ? Math.max(0, Math.min(1, 1 - (me.qt || 0) / cur.time)) : 0;
+  const [alvl, aprog] = S.lastSnap?.arm || [0, -1], sm = supplyMul();
+  const armBtn = aprog >= 0
+    ? `<button class="armb" disabled><img src="assets/img/icon_armory.png" onerror="this.style.visibility='hidden'"><b>Centre d'armement</b><small>${alvl ? 'modernisation' : 'construction'} ${Math.round(aprog * 100)} %</small></button>`
+    : alvl >= ARMORY_COST.length
+      ? `<button class="armb" disabled><img src="assets/img/icon_armory.png" onerror="this.style.visibility='hidden'"><b>Centre d'armement</b><small>niveau ${alvl} (max)</small></button>`
+      : `<button class="armb" data-build="1" ${cr < Math.round(ARMORY_COST[alvl] * sm) ? 'disabled' : ''} title="${alvl ? 'Moderniser : débloque les gardes blindés' : 'Construire entre les deux murailles : débloque les défenseurs du labo'}"><img src="assets/img/icon_armory.png" onerror="this.style.visibility='hidden'"><b>${alvl ? 'Moderniser' : 'Construire'} le centre d'armement</b><small>${Math.round(ARMORY_COST[alvl] * sm)} 🧪 · ${Math.round(ARMORY_TIME[alvl] * sm)} s</small></button>`;
   const html = `<div class="rts-head"><b>👔 Vue stratégique</b> · soldats ${me.nu ?? 0}/${me.cap ?? 6} · gardes ${(S.lastSnap?.un || []).filter((u) => u[6] === null).length} · sélection ${S.rts.sel.size} · 🧪 ${cr}${rtsGroupsHtml()}</div>
     <div class="rts-prod">${S.unitDefs.map((d, i) => {
-      const locked = d.unlock && !tal[d.unlock];
-      return `<button data-u="${d.id}" ${locked || cr < d.cost ? 'disabled' : ''} title="${esc(d.name)}"><span class="k">⇧${i + 1}</span><img src="assets/img/${d.icon}.png" onerror="this.style.visibility='hidden'"><b>${esc(d.name)}</b><small>${locked ? '🔒 talent requis' : `${d.cost} 🧪 · ${d.time} s`}</small></button>`;
-    }).join('')}</div>
+      const lock = d.unlock === 'armory1' ? (alvl < 1 ? '🔒 centre d\'armement' : '') : d.unlock === 'armory2' ? (alvl < 2 ? '🔒 centre modernisé' : '') : d.unlock && !tal[d.unlock] ? '🔒 talent requis' : '';
+      const cost = Math.round(d.cost * sm);
+      return `<button data-u="${d.id}" ${lock || cr < cost ? 'disabled' : ''} title="${esc(d.name)}"><span class="k">⇧${i + 1}</span><img src="assets/img/${d.icon}.png" onerror="this.style.visibility='hidden'"><b>${esc(d.name)}</b><small>${lock || `${cost} 🧪 · ${Math.round(d.time * sm)} s`}</small></button>`;
+    }).join('')}${armBtn}</div>
     <div class="rts-queue">${q.length ? `Production : <b>${esc(cur.name)}</b> <span class="bar"><i style="width:${prog * 100}%"></i></span> ${q.length > 1 ? '+' + (q.length - 1) + ' en file' : ''}` : 'Aucune production en cours'}</div>
-    <div class="rts-help">Clic gauche / cadre : sélection · Clic droit : ordre (Maj : déplacement sans combattre) · sans sélection : point de ralliement · T : tenir · Espace : tout sélectionner · Ctrl+chiffre : créer un groupe, chiffre : le sélectionner (2× : y aller) · Maj+1-4 : produire · H : base · ZQSD / bords : caméra · E : se lever</div>`;
+    <div class="rts-help">Clic gauche / cadre : sélection · Clic droit : ordre (Maj : déplacement sans combattre) · sans sélection : point de ralliement · T : tenir · Espace : tout sélectionner · Ctrl+chiffre : créer un groupe, chiffre : le sélectionner (2× : y aller) · Maj+1-5 : produire · H : base · ZQSD / bords : caméra · E : se lever</div>`;
   if (html !== S.rtsHtml) { S.rtsHtml = html; $('rts').innerHTML = html; }
 }
-$('rts').addEventListener('pointerdown', (e) => { const b = e.target.closest('button[data-u]'); if (b && !b.disabled) { send({ t: 'rts_prod', u: b.dataset.u }); sfx.play('ui'); } e.stopPropagation(); });
+$('rts').addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('button[data-u]'); if (b && !b.disabled) { send({ t: 'rts_prod', u: b.dataset.u }); sfx.play('ui'); }
+  const bb = e.target.closest('button[data-build]'); if (bb && !bb.disabled) { send({ t: 'rts_build' }); sfx.play('ui'); }
+  e.stopPropagation();
+});
 function toggleTalents(v = !S.talentsOpen) {
   S.talentsOpen = v;
   $('talents').classList.toggle('hidden', !v);
-  if (v) renderTalents();
+  if (v) { renderTalents(); if (!TV.fitted) { TV.fitted = true; fitTalView(); } }
+  else talTip.style.display = 'none';
 }
 
 function showEnd(m) {
@@ -866,8 +1111,7 @@ function sendInput(now) {
 let VW = 0, VH = 0, DPR = 1, ZOOM = 1, BASEZOOM = 1;
 // caméra inclinée : le sol est écrasé verticalement (TK < 1), les objets debout restent droits.
 // TMODE : 'g' = repère du sol (écrasé), 'u' = repère « debout » d'un objet posé en ITEM_Y0.
-const TILT = 0.75;
-let TK = TILT, TMODE = 'g', ITEM_Y0 = 0;
+let TK = 0.55, TMODE = 'g', ITEM_Y0 = 0; // inclinaison verticale (écrasement du sol)
 function upright(y0, fn) { // dessine fn() debout, ancré au point de sol d'ordonnée y0 (depuis le repère du sol)
   if (TK === 1 || TMODE === 'u') return fn();
   const m = ctx.getTransform();
@@ -918,7 +1162,7 @@ function prepareMap() {
   for (const n of ['tile_grass', 'tile_sand', 'tile_path', 'tile_water', 'tile_floor']) {
     PAT[n] = IMG[n] ? ctx.createPattern(IMG[n], 'repeat') : null;
   }
-  PAT.sea = IMG.tile_water ? ctx.createPattern(tinted(IMG.tile_water, GROUND_FILTER), 'repeat') : null;
+  PAT.sea = IMG.tile_water ? ctx.createPattern((GROUND_FILTER ? tinted(IMG.tile_water, GROUND_FILTER) : IMG.tile_water), 'repeat') : null;
   S.world = new World({ ctx, IMG, drawSprite, shadow, hpBar, label, decoFilter: DECO_FILTER, decoVeil: DECO_VEIL }, S.map);
   S.fog = new Fog(S.map);
   S.ambient = new Ambient(S.map, IMG, tinted);
@@ -939,9 +1183,9 @@ function buildMinimap() {
   c.fillStyle = '#d8c48a'; c.fillRect((m.shoreX - 500) * sx, 0, 500 * sx, mapCanvas.height);
   c.fillStyle = '#2a8fb0'; c.fillRect(m.shoreX * sx, 0, mapCanvas.width, mapCanvas.height);
   c.strokeStyle = '#a07c4c'; c.lineWidth = 3 * DPR; c.lineJoin = 'round';
-  for (const pl of [m.trunk, ...m.branches, m.shopPath || []]) { c.beginPath(); pl.forEach(([x, y], i) => i ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy)); c.stroke(); }
+  for (const pl of [m.trunk, ...m.branches, m.shopPath || [], m.armory?.path || []]) { c.beginPath(); pl.forEach(([x, y], i) => i ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy)); c.stroke(); }
   c.strokeStyle = c.fillStyle = '#2a8fb0'; c.lineWidth = 2.5 * DPR; c.lineCap = 'round';
-  for (const rv of m.rivers || []) { c.beginPath(); rv.pts.forEach(([x, y], i) => (i ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy))); c.stroke(); c.beginPath(); c.arc(rv.pond[0] * sx, rv.pond[1] * sy, rv.pond[2] * sx, 0, 7); c.fill(); }
+  for (const rv of m.rivers || []) { c.beginPath(); rv.pts.forEach(([x, y], i) => (i ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy))); c.stroke(); const e_ = rv.hole || rv.pond; c.fillStyle = '#1a2a2a'; c.beginPath(); c.arc(e_[0] * sx, e_[1] * sy, Math.max(2, 3 * DPR), 0, 7); c.fill(); c.fillStyle = '#2a8fb0'; }
   c.fillStyle = '#6f6a55';
   for (const q of m.plateaus) { c.beginPath(); q.poly.forEach(([x, y], i) => (i ? c.lineTo(x * sx, y * sy) : c.moveTo(x * sx, y * sy))); c.fill(); }
   c.strokeStyle = '#cfcfcf'; c.lineWidth = 2 * DPR;
@@ -969,6 +1213,28 @@ export function tinted(im, filter) {
   }
   return c;
 }
+// décalage horizontal des pieds par rapport au centre de l'image (en px image, mis en cache)
+function feetOff(name) {
+  const im = IMG[name];
+  if (!im) return 0;
+  if (im._feet !== undefined) return im._feet;
+  im._feet = 0;
+  try {
+    const c = document.createElement('canvas'); c.width = im.width; c.height = im.height;
+    const g = c.getContext('2d'); g.drawImage(im, 0, 0);
+    const d = g.getImageData(0, 0, im.width, im.height).data;
+    let y1 = -1, y0 = -1;
+    for (let y = im.height - 1; y >= 0 && y1 < 0; y--) for (let x = 0; x < im.width; x++) if (d[(y * im.width + x) * 4 + 3] > 40) { y1 = y; break; }
+    for (let y = 0; y < im.height && y0 < 0; y++) for (let x = 0; x < im.width; x++) if (d[(y * im.width + x) * 4 + 3] > 40) { y0 = y; break; }
+    if (y1 >= 0) {
+      let sx = 0, n = 0;
+      for (let y = Math.round(y1 - (y1 - y0) * 0.25); y <= y1; y++) for (let x = 0; x < im.width; x++) if (d[(y * im.width + x) * 4 + 3] > 40) { sx += x; n++; }
+      if (n) im._feet = sx / n - im.width / 2;
+    }
+  } catch (e) { /* image non lisible */ }
+  return im._feet;
+}
+
 function drawSprite(name, x, y, w, opts = {}) {
   if (TMODE === 'g' && TK !== 1) return upright(y, () => drawSprite(name, x, y, w, opts));
   const im = IMG[name];
@@ -1026,7 +1292,7 @@ function groundStaticB(c, view) { // couche au-dessus de l'eau
   c.lineCap = 'round'; c.lineJoin = 'round';
   c.strokeStyle = PAT.tile_path || '#9c7a4f';
   const runs = [];
-  for (const pl of [m.trunk, ...m.branches, m.shopPath || []]) {
+  for (const pl of [m.trunk, ...m.branches, m.shopPath || [], m.armory?.path || []]) {
     let run = null;
     for (const pt of pl) {
       const vis = pt[0] > view[0] - 260 && pt[0] < view[2] + 260 && pt[1] > view[1] - 260 && pt[1] < view[3] + 260;
@@ -1060,7 +1326,8 @@ function riverGeo(rv, RH) {
   if (rv._g) return rv._g;
   const P = rv.pts, n = P.length, W = rv.w || P.map(() => RH);
   const N = P.map((_, i) => { const a = P[Math.max(0, i - 1)], b = P[Math.min(n - 1, i + 1)]; const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1; return [-(b[1] - a[1]) / l, (b[0] - a[0]) / l]; });
-  const edge = (k, d) => P.map(([x, y], i) => [x + N[i][0] * (W[i] * k + d), y + N[i][1] * (W[i] * k + d)]);
+  const wob = (i, d, k) => d > 0 ? (Math.sin(i * 0.73 + d * 1.3 + k) * 0.55 + Math.sin(i * 1.91 + d * 0.7 - k) * 0.35) * d * 0.9 : 0; // bords irréguliers
+  const edge = (k, d) => P.map(([x, y], i) => { const o = W[i] * k + d + wob(i, Math.abs(d), Math.sign(k)); return [x + N[i][0] * o, y + N[i][1] * o]; });
   const xs = P.map((p) => p[0]), ys = P.map((p) => p[1]);
   rv._g = { P, N, W, edge, bb: [Math.min(...xs) - 120, Math.min(...ys) - 120, Math.max(...xs) + 120, Math.max(...ys) + 120] };
   return rv._g;
@@ -1069,7 +1336,7 @@ const rhash = (i, k) => { const v = Math.sin(i * 12.9898 + k * 78.233) * 43758.5
 function drawRivers(c, view) {
   const m = S.map, RH = m.riverHalf || 50;
   for (const rv of m.rivers || []) {
-    const g = riverGeo(rv, RH), [px, py, pr] = rv.pond;
+    const g = riverGeo(rv, RH), [px, py, pr] = rv.hole || rv.pond;
     if (g.bb[2] < view[0] || g.bb[0] > view[2] || g.bb[3] < view[1] || g.bb[1] > view[3]) continue;
     // bande d'eau de demi-largeur W*k + d, prolongée par l'étang
     const band = (k, d) => {
@@ -1077,12 +1344,12 @@ function drawRivers(c, view) {
       c.beginPath(); L.forEach(([x, y], i) => (i ? c.lineTo(x, y) : c.moveTo(x, y)));
       for (let i = R.length - 1; i >= 0; i--) c.lineTo(R[i][0], R[i][1]);
       c.closePath(); c.fill();
-      const rr = pr * (k === 1 ? 1 : k) + d;
-      if (rr > 0) { c.beginPath(); c.ellipse(px, py, rr, rr * 0.85, 0, 0, 7); c.fill(); }
     };
-    c.fillStyle = 'rgba(60,45,25,.45)'; band(1, 17);                 // ombre de berge
-    c.fillStyle = PAT.tile_sand || '#c9b27a'; band(1, 11);          // sable
-    c.fillStyle = 'rgba(95,72,40,.45)'; band(1, 4);                 // sable mouillé
+    c.fillStyle = 'rgba(45,60,25,.35)'; band(1, 24);                 // herbe plus sombre et humide au bord
+    c.fillStyle = 'rgba(60,45,25,.5)'; band(1, 17);                  // ombre de berge
+    c.fillStyle = PAT.tile_sand || '#c9b27a'; band(1, 12);           // sable
+    c.fillStyle = 'rgba(110,85,50,.45)'; band(1, 7);                 // sable mouillé
+    c.fillStyle = 'rgba(70,52,30,.6)'; band(1, 3);                   // vase
     c.fillStyle = PAT.tile_water || '#2a8fb0'; band(1, 0);          // eau
     c.fillStyle = 'rgba(120,210,235,.22)'; band(1, 0);              // eau peu profonde (bords clairs)
     c.fillStyle = PAT.tile_water || '#2a8fb0'; band(0.78, 0);
@@ -1099,6 +1366,13 @@ function drawRivers(c, view) {
         const ax = g.N[i][1], ay = -g.N[i][0]; // tangente
         const x = g.P[i][0] + g.N[i][0] * off * sd + ax * along, y = g.P[i][1] + g.N[i][1] * off * sd + ay * along;
         if (x < view[0] - 30 || x > view[2] + 30 || y < view[1] - 30 || y > view[3] + 30) continue;
+        if (h < 0.12) { // gros galet à moitié dans l'eau
+          const r = 9 + h2 * 7, wx = g.P[i][0] + g.N[i][0] * (g.W[i] - 2) * sd, wy = g.P[i][1] + g.N[i][1] * (g.W[i] - 2) * sd;
+          c.fillStyle = 'rgba(255,255,255,.35)'; c.beginPath(); c.ellipse(wx, wy + r * 0.45, r * 1.3, r * 0.45, 0, 0, 7); c.fill(); // écume autour
+          c.fillStyle = '#7d786c'; c.beginPath(); c.ellipse(wx, wy, r, r * 0.72, h * 5, 0, 7); c.fill();
+          c.fillStyle = 'rgba(120,150,70,.55)'; c.beginPath(); c.ellipse(wx - r * 0.2, wy - r * 0.3, r * 0.6, r * 0.3, 0, 0, 7); c.fill(); // mousse
+          continue;
+        }
         if (h < 0.4) { // galet
           const r = 4 + h2 * 6;
           c.fillStyle = 'rgba(40,30,20,.35)'; c.beginPath(); c.ellipse(x + 1.5, y + 2, r, r * 0.7, 0, 0, 7); c.fill();
@@ -1110,6 +1384,13 @@ function drawRivers(c, view) {
         }
       }
     }
+  }
+  // gouffres : l'eau disparaît dans un trou bordé de rochers
+  for (const rv of m.rivers || []) {
+    if (!rv.hole || !IMG.deco_sinkhole) continue;
+    const [hx, hy, hr] = rv.hole, w = hr * 2.7, h = w * IMG.deco_sinkhole.height / IMG.deco_sinkhole.width;
+    if (hx + w < view[0] || hx - w > view[2] || hy + h < view[1] || hy - h > view[3]) continue;
+    c.drawImage(IMG.deco_sinkhole, hx - w / 2, hy - h / 2, w, h);
   }
   for (const b of m.bridges || []) {
     if (b.x < view[0] - 300 || b.x > view[2] + 300 || b.y < view[1] - 300 || b.y > view[3] + 300) continue;
@@ -1131,7 +1412,7 @@ const FLOW_LANES = [[-0.62, 0.9, 3, 0.28, [18, 70]], [-0.3, 1.25, 4, 0.4, [34, 9
 function riverLanes(rv, RH) {
   if (rv._lanes) return rv._lanes;
   const g = riverGeo(rv, RH);
-  rv._lanes = FLOW_LANES.map(([o]) => g.edge(o, 0));
+  rv._lanes = FLOW_LANES.map(([o]) => g.edge(o, 0).slice(0, rv.hole ? -2 : undefined));
   rv._bb = g.bb;
   return rv._lanes;
 }
@@ -1256,7 +1537,7 @@ function drawGround(now, view) {
 const BIOME_TINT = { foret: '8,40,20,0.34', marais: '55,70,25,0.32', rocailles: '120,112,95,0.34', lande: '160,135,70,0.26', dunes: '215,195,130,0.42' };
 const BIOME_NAME = { prairie: 'Prairie du Bionolab', foret: 'Forêt des Pins', marais: 'Marais Brumeux', rocailles: 'Rocailles', lande: 'Lande Sèche', dunes: 'Dunes du Rivage' };
 function biomeAt(x) { for (const b of S.map?.biomes || []) if (x < b.x1) return b.k; return 'dunes'; }
-const DECO_W2 = { deco_fern: 90, deco_tallgrass: 80, deco_pine: 150, deco_berrybush: 100, deco_pebbles: 70, deco_lilypad: 90, deco_coral: 90, deco_driftwood: 120, deco_leaves: 90, deco_clover: 80, deco_bench: 110, deco_lamp: 50, deco_planter: 110 };
+const DECO_W2 = { deco_spring: 190, deco_fern: 90, deco_tallgrass: 80, deco_pine: 150, deco_berrybush: 100, deco_pebbles: 70, deco_lilypad: 90, deco_coral: 90, deco_driftwood: 120, deco_leaves: 90, deco_clover: 80, deco_bench: 110, deco_lamp: 50, deco_planter: 110 };
 const SWAY = { deco_tree: [1300, 0.02], deco_pine: [1500, 0.015], deco_reeds: [700, 0.06], deco_tallgrass: [600, 0.07], deco_fern: [900, 0.04], deco_bush: [1100, 0.02], deco_berrybush: [1100, 0.02], deco_flowers: [800, 0.03] };
 const DECO_W = { deco_tree: 200, deco_crate: 64, deco_flowers: 80, deco_log: 130, deco_mushrooms: 60, deco_stump: 80, deco_barrel: 52, deco_signpost: 90, deco_puddle: 110, deco_reeds: 100, deco_bush: 100, deco_rock: 100, deco_aquarium: 100 };
 const FLAT_DECO = new Set(['deco_puddle', 'deco_flowers', 'deco_pebbles', 'deco_leaves', 'deco_clover', 'deco_lilypad']);
@@ -1476,56 +1757,42 @@ function render(now) {
   }
   for (const o of S.orders || []) { const k = (now - o.t0) / 700; if (k < 1) { ctx.strokeStyle = o.k === 'move' ? `rgba(120,200,255,${1 - k})` : `rgba(255,120,90,${1 - k})`; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(o.x, o.y, 10 + 30 * k, 0, 7); ctx.stroke(); } }
   if (S.rts && S.me && S.me.rally) { }
-  // fête d'anniversaire devant le Bionolab
-  {
-    const [lx0, , lx1, ly1] = m.labRect, [dl, dr] = m.labDoor, dc = (dl + dr) / 2;
-    if (inView(dc, ly1 + 150, 500)) {
-      const by = ly1 + 175, pa = [dl - 175, by], pb = [dr + 175, by];
-      // guirlande de fanions et panneau, entre deux poteaux (suspendus en hauteur : dessinés au-dessus de ceux qui passent dessous)
-      list.push({ y: by + 90, by, f: () => {
-        for (const [px_, py_] of [pa, pb]) { ctx.fillStyle = '#6b4a2a'; ctx.fillRect(px_ - 4, py_ - 120, 8, 120); ctx.strokeStyle = '#3d2610'; ctx.lineWidth = 2; ctx.strokeRect(px_ - 4, py_ - 120, 8, 120); }
-        const N = 14, sag = 26 + Math.sin(now / 900) * 4;
-        const pt = (t) => [pa[0] + (pb[0] - pa[0]) * t, pa[1] - 116 + Math.sin(t * Math.PI) * sag];
-        ctx.strokeStyle = '#eee'; ctx.lineWidth = 2; ctx.beginPath();
-        for (let i = 0; i <= 20; i++) { const [qx, qy] = pt(i / 20); i ? ctx.lineTo(qx, qy) : ctx.moveTo(qx, qy); } ctx.stroke();
-        for (let i = 0; i < N; i++) {
-          const [qx, qy] = pt((i + 0.5) / N), sw = Math.sin(now / 300 + i) * 3;
-          ctx.fillStyle = CONF_COLS[i % 7]; ctx.beginPath(); ctx.moveTo(qx - 11, qy); ctx.lineTo(qx + 11, qy); ctx.lineTo(qx + sw, qy + 24); ctx.closePath(); ctx.fill();
-        }
-        const [mx_, my_] = pt(0.5), bw = 360;
-        ctx.fillStyle = '#16343a'; ctx.fillRect(mx_ - bw / 2, my_ + 30, bw, 40);
-        ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 3; ctx.strokeRect(mx_ - bw / 2, my_ + 30, bw, 40);
-        label('🎉 JOYEUX 7ᵉ ANNIVERSAIRE BIONOMOUS ! 🎉', mx_, my_ + 57, '#ffd34d', 17);
-      } });
-      // ballons de part et d'autre de la porte
-      for (const [bx_, ph] of [[dl - 230, 0], [dr + 230, 2], [lx0 + 60, 4], [lx1 - 60, 1]]) {
-        const byy = by - (bx_ === lx0 + 60 || bx_ === lx1 - 60 ? 40 : 10);
-        list.push({ y: byy, f: () => {
-          const bob = Math.sin(now / 700 + ph) * 6, sway = Math.sin(now / 1100 + ph) * 0.06;
-          if (IMG.bday_balloons) drawSprite('bday_balloons', bx_, byy + bob, 110, { rot: sway });
-          else for (let k = 0; k < 4; k++) { const ax = bx_ + (k - 1.5) * 18, ay = byy - 90 + bob - (k % 2) * 16; ctx.strokeStyle = '#ddd'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(bx_, byy); ctx.lineTo(ax, ay + 18); ctx.stroke(); ctx.fillStyle = CONF_COLS[(k + ph) % 7]; ctx.beginPath(); ctx.ellipse(ax, ay, 15, 19, 0, 0, 7); ctx.fill(); }
-        } });
-      }
-      // gâteau et cadeaux
-      const cx_ = dl - 330, cy_ = by + 40;
-      list.push({ y: cy_, f: () => {
-        if (IMG.bday_cake) drawSprite('bday_cake', cx_, cy_ + 10, 100); else label('🎂', cx_, cy_, '#fff', 48);
-        if (IMG.bday_gift) drawSprite('bday_gift', cx_ + 75, cy_ + 16, 46);
-        if (IMG.bday_gift2) drawSprite('bday_gift2', cx_ - 70, cy_ + 20, 44);
-        // flammes des bougies qui scintillent
-        if (IMG.bday_cake) for (let k = 0; k < 7; k++) { ctx.fillStyle = `rgba(255,${200 + Math.random() * 55},90,.8)`; ctx.beginPath(); ctx.arc(cx_ - 27 + k * 9, cy_ - 66 + Math.sin(now / 90 + k) * 1.5, 2.5, 0, 7); ctx.fill(); }
-      } });
-      // confettis qui tombent de temps en temps
-      if (Math.random() < 0.25) S.fx.push({ k: 'part', x: pa[0] + Math.random() * (pb[0] - pa[0]), y: by - 140, vx: (Math.random() - 0.5) * 40, vy: 40 + Math.random() * 40, c: CONF_COLS[(Math.random() * 7) | 0], t0: now, d: 1600, s: 4 });
-    }
-  }
   // boss
   {
     const [bx, by] = m.boss;
     if (inView(bx, by, 600)) list.push({ y: by, f: () => drawBoss(bx, by, b, now) });
   }
-  // murs de glace
-  for (const [, x1, y1, x2, y2, hp] of b.w) list.push({ y: (y1 + y2) / 2, f: () => {
+  // centre d'armement (gérant) : chantier, bâtiment, bâtiment modernisé
+  if (m.armory && inView(m.armory.x, m.armory.y, 400)) {
+    const A = m.armory, [alvl, aprog] = b.arm || [0, -1], by = A.y + 95;
+    list.push({ y: by, f: () => {
+      const spr = 'bld_armory' + alvl, im = IMG[spr];
+      if (im) drawSprite(spr, A.x, by + 6, [300, 330, 350][alvl], {});
+      if (aprog >= 0) { // chantier en cours : poussière et barre de progression
+        if (Math.random() < 0.3) S.fx.push({ k: 'part', x: A.x + (Math.random() - 0.5) * 220, y: by - 40 - Math.random() * 80, vx: (Math.random() - 0.5) * 30, vy: -20, c: '#c8b48a', t0: now, d: 900, s: 5 });
+        hpBar(A.x, by - 250, 120, aprog, '#ffd34d', 7);
+      }
+      const hasMgr = Object.values(S.roster).some((r) => r.cls === 'manager' && !r.off);
+      const txt = aprog >= 0 ? `Centre d'armement · ${alvl ? 'modernisation' : 'construction'} ${Math.round(aprog * 100)} %`
+        : alvl ? `Centre d'armement${alvl > 1 ? ' (modernisé)' : ''}` : (hasMgr ? 'Centre d\'armement · à construire (vue stratégique)' : 'Chantier du centre d\'armement');
+      label(txt, A.x, by - 262, soldierColor(), 12);
+    } });
+  }
+  // défenses automatiques des murailles (tourelles, anti-aérien, mortiers)
+  // défenses : seules celles achetées sont posées (et bloquent le passage dans la prédiction locale)
+  if (b.dfa && W.dfaKey !== b.dfa.join('')) { W.dfaKey = b.dfa.join(''); W.allCircles = W.circles.concat((m.defenses || []).filter((d, i) => b.dfa[i]).map((d) => [d.x, d.y, 36])); }
+  (m.defenses || []).forEach((d, i) => {
+    if (b.dfa && !b.dfa[i]) return;
+    if (inView(d.x, d.y, 200)) list.push({ y: d.y, f: () => drawDefense({ ...d, i }, b.df?.[i] ?? Math.PI, now) });
+  });
+  // murs de glace (et barricades de métal de l'Ingénieur)
+  for (const [, x1, y1, x2, y2, hp, wk] of b.w) list.push({ y: (y1 + y2) / 2, f: () => {
+    if (wk === 1) { // barricade
+      ctx.lineCap = 'butt'; ctx.strokeStyle = '#4a4f55'; ctx.lineWidth = 30; ctx.beginPath(); ctx.moveTo(x1, y1 - 12); ctx.lineTo(x2, y2 - 12); ctx.stroke();
+      ctx.strokeStyle = `rgba(150,158,165,${0.6 + hp / 250})`; ctx.lineWidth = 20; ctx.stroke();
+      ctx.strokeStyle = '#ffd34d'; ctx.lineWidth = 4; ctx.setLineDash([14, 12]); ctx.beginPath(); ctx.moveTo(x1, y1 - 26); ctx.lineTo(x2, y2 - 26); ctx.stroke(); ctx.setLineDash([]);
+      return;
+    }
     ctx.lineCap = 'round'; ctx.strokeStyle = 'rgba(120,200,255,.6)'; ctx.lineWidth = 34; ctx.beginPath(); ctx.moveTo(x1, y1 - 10); ctx.lineTo(x2, y2 - 10); ctx.stroke();
     ctx.strokeStyle = `rgba(230,250,255,${0.5 + hp / 200})`; ctx.lineWidth = 18; ctx.stroke();
     ctx.strokeStyle = 'rgba(255,255,255,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x1, y1 - 24); ctx.lineTo(x2, y2 - 24); ctx.stroke();
@@ -1563,6 +1830,7 @@ function render(now) {
   list.sort((u, v) => u.y - v.y);
   for (const o of list) upright(o.by ?? o.y, o.f);
   mark('objets');
+  drawThrowMarker(now);
   // coéquipiers dans le labo vus à travers le toit
 
 
@@ -1590,7 +1858,7 @@ function render(now) {
     ctx.strokeStyle = l.k === 'mortar' ? 'rgba(200,120,255,.7)' : 'rgba(255,180,70,.7)'; ctx.lineWidth = 3; ctx.setLineDash([8, 8]);
     ctx.beginPath(); ctx.arc(l.x1, l.y1, l.r * (0.4 + 0.6 * tt), 0, 7); ctx.stroke(); ctx.setLineDash([]);
     ctx.fillStyle = 'rgba(0,0,0,.25)'; ctx.beginPath(); ctx.ellipse(lerp(l.x0, l.x1, tt), lerp(l.y0, l.y1, tt), 12, 5, 0, 0, 7); ctx.fill();
-    if (l.k === 'grenade' && IMG.icon_grenade) drawSprite('icon_grenade', x, y, 30, { center: true, rot: tt * 12 });
+    if ((l.k === 'grenade' || l.k === 'cluster') && IMG.icon_grenade) drawSprite('icon_grenade', x, y, l.k === 'cluster' ? 36 : 30, { center: true, rot: tt * 12 });
     else if (l.k === 'molotov') { // bouteille qui tournoie, mèche enflammée
       ctx.save(); ctx.translate(x, y); ctx.rotate(tt * 14);
       ctx.fillStyle = 'rgba(120,200,110,.85)'; ctx.strokeStyle = '#2d4a2a'; ctx.lineWidth = 2;
@@ -1743,6 +2011,74 @@ function drawBoss(bx, by, b, now) {
   }
 }
 
+// défense automatique dessinée en volume : socle et cercle de sacs de sable au sol, arme debout
+function drawDefense(d, a, now) {
+  const { x, y, k } = d, A = an('df' + x + '_' + y);
+  if (IMG['def_' + k]) { // ombre douce sous le pied, fondue sur les bords
+    ctx.save(); ctx.translate(x, y + 3); ctx.scale(1, 0.62);
+    const g = ctx.createRadialGradient(0, 0, 0, 0, 0, 46);
+    g.addColorStop(0, 'rgba(20,25,20,.42)'); g.addColorStop(0.6, 'rgba(20,25,20,.22)'); g.addColorStop(1, 'rgba(20,25,20,0)');
+    ctx.fillStyle = g; ctx.beginPath(); ctx.arc(0, 0, 46, 0, 7); ctx.fill(); ctx.restore();
+  } else {
+    ctx.fillStyle = '#8a8f94'; ctx.beginPath(); ctx.ellipse(x, y, 30, 22, 0, 0, 7); ctx.fill();
+    ctx.strokeStyle = '#5a5f64'; ctx.lineWidth = 3; ctx.stroke();
+  }
+  const ca = Math.cos(a), sa = Math.sin(a), fire = A.fire && now - A.fire < 120 ? 1 - (now - A.fire) / 120 : 0;
+  radioRing(S.lastSnap?.dfb?.[d.i], x, y, 62, 44, now);
+  const spr = 'def_' + k;
+  if (IMG[spr]) { // sprite généré (orienté vers la droite) : retourné selon la visée, recul au tir
+    const W_ = { turret: 92, aa: 104, mortar: 92 }[k], rec = fire * (k === 'mortar' ? 0 : 5);
+    // l'image est centrée sur son pied (socle), pas sur sa largeur (les canons dépassent d'un côté)
+    const fo = IMG[spr] ? feetOff(spr) * W_ / IMG[spr].width * (ca < 0 ? -1 : 1) : 0;
+    drawSprite(spr, x - fo - ca * rec, y + 4 + (k === 'mortar' ? fire * 4 : 0), W_, { flip: ca < 0 });
+    upright(y, () => {
+      if (!fire) return;
+      const fx = x - fo + (k === 'turret' ? ca * 48 : k === 'aa' ? ca * 34 : ca * 26), fy = k === 'turret' ? y - 44 : k === 'aa' ? y - 102 : y - 88;
+      ctx.fillStyle = `rgba(255,225,120,${fire})`; ctx.beginPath(); ctx.arc(fx, fy, 10 * fire + 4, 0, 7); ctx.fill();
+    });
+    return;
+  }
+  upright(y, () => {
+    if (k === 'turret') {
+      ctx.fillStyle = '#4b5359'; ctx.fillRect(x - 12, y - 40, 24, 38);
+      ctx.fillStyle = '#2f3438'; ctx.fillRect(x - 16, y - 8, 32, 8);
+      for (const o of [-6, 6]) { // canons jumelés
+        ctx.strokeStyle = '#22272b'; ctx.lineWidth = 8; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x - sa * o, y - 50 + ca * o * 0.5); ctx.lineTo(x + ca * 40 - sa * o, y - 50 + sa * 18 + ca * o * 0.5); ctx.stroke();
+      }
+      ctx.fillStyle = '#5d6b72'; ctx.beginPath(); ctx.ellipse(x, y - 50, 25, 18, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#2f3438'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = '#3fb8c4'; ctx.fillRect(x - 17, y - 54, 34, 5);
+      if (fire) { ctx.fillStyle = `rgba(255,230,120,${fire})`; ctx.beginPath(); ctx.arc(x + ca * 44, y - 50 + sa * 20, 9 * fire + 3, 0, 7); ctx.fill(); }
+      ctx.fillStyle = (now / 400 | 0) % 2 ? '#7dff8a' : '#2f7a3a'; ctx.beginPath(); ctx.arc(x, y - 64, 3, 0, 7); ctx.fill();
+    } else if (k === 'aa') {
+      ctx.fillStyle = '#5f6b45'; ctx.fillRect(x - 20, y - 34, 40, 32);
+      ctx.fillStyle = '#48532f'; ctx.fillRect(x - 24, y - 8, 48, 8);
+      const tx = ca * 26, rec = fire * 6;
+      for (const o of [-9, -3, 3, 9]) { // quatre canons pointés vers le ciel
+        ctx.strokeStyle = '#1e2218'; ctx.lineWidth = 7; ctx.lineCap = 'round';
+        ctx.beginPath(); ctx.moveTo(x + o, y - 40); ctx.lineTo(x + o + tx - ca * rec, y - 96 + rec); ctx.stroke();
+        ctx.strokeStyle = '#8a9470'; ctx.lineWidth = 2; ctx.stroke();
+      }
+      ctx.fillStyle = '#6f7d50'; ctx.beginPath(); ctx.ellipse(x, y - 40, 22, 12, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = '#3a4228'; ctx.lineWidth = 2; ctx.stroke();
+      const ra = now / 600; // radar qui tourne
+      ctx.strokeStyle = '#ccd'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 26, y - 30); ctx.lineTo(x - 26, y - 52); ctx.stroke();
+      ctx.fillStyle = '#dde3e8'; ctx.beginPath(); ctx.ellipse(x - 26, y - 56, 12 * Math.abs(Math.cos(ra)) + 2, 8, 0, 0, 7); ctx.fill();
+      if (fire) { ctx.fillStyle = `rgba(255,220,120,${fire})`; ctx.beginPath(); ctx.arc(x + tx, y - 96, 10 * fire + 4, 0, 7); ctx.fill(); }
+    } else { // mortier
+      ctx.fillStyle = '#6b5a3a'; ctx.fillRect(x + 22, y - 18, 18, 14); ctx.fillRect(x + 26, y - 30, 14, 12); // caisses d'obus
+      ctx.strokeStyle = '#3a301c'; ctx.lineWidth = 2; ctx.strokeRect(x + 22, y - 18, 18, 14); ctx.strokeRect(x + 26, y - 30, 14, 12);
+      ctx.fillStyle = '#2f3438'; ctx.beginPath(); ctx.ellipse(x, y - 6, 22, 8, 0, 0, 7); ctx.fill();
+      const rec = fire * 8, tx = ca * 14;
+      ctx.strokeStyle = '#4d5a33'; ctx.lineWidth = 16; ctx.lineCap = 'butt';
+      ctx.beginPath(); ctx.moveTo(x, y - 10); ctx.lineTo(x + tx, y - 56 + rec); ctx.stroke();
+      ctx.strokeStyle = '#222'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x + tx, y - 56 + rec, 8, 4, 0, 0, 7); ctx.stroke();
+      ctx.strokeStyle = '#3a4228'; ctx.lineWidth = 3; ctx.beginPath(); ctx.moveTo(x - 4, y - 30); ctx.lineTo(x - 18, y - 4); ctx.stroke();
+      if (fire) { ctx.fillStyle = `rgba(255,200,120,${fire * 0.8})`; ctx.beginPath(); ctx.arc(x + tx, y - 62, 14 * fire + 4, 0, 7); ctx.fill(); }
+    }
+  });
+}
 function drawTurret(tu, x, y, now) {
   const A = an('tu' + tu[0]);
   const rec = A.fire && now - A.fire < 90 ? 1 - (now - A.fire) / 90 : 0;
@@ -1825,8 +2161,12 @@ function drawPlayer(p, r, x, y, aim, now, ghost = false) {
   const breathe = moving || atk || cast ? 1 : 1 + Math.sin(now / 420 + id) * 0.025;
   let ox = 0;
   if (atk && !moving) ox = -Math.cos(aim) * 3;
+  // les poses d'attaque/sort sont plus larges : on aligne leurs pieds sur ceux de la pose de base
+  if (frame !== dirBase && fim && IMG[dirBase]) ox += (feetOff(dirBase) - feetOff(frame)) * sc * (flip ? -1 : 1);
   const hurt = A.hurt && now - A.hurt < 140;
-  drawSprite(frame, x + ox, y - bob, w, { flip, sy: breathe, filter: hurt ? 'brightness(2.2) saturate(.4)' : undefined });
+  const inv = fl & 32768, blink = inv && Math.sin(now / 70) > 0;
+  drawSprite(frame, x + ox, y - bob, w, { flip, sy: breathe, alpha: inv ? (blink ? 0.45 : 0.9) : undefined,
+    filter: hurt ? 'brightness(2.2) saturate(.4)' : blink ? 'brightness(1.5)' : undefined });
   // éclair de tir
   if (atk && r.cls !== 'tank' && r.cls !== 'cryo' && now - A.atk < 70) {
     const mxp = x + Math.cos(aim) * H * 0.5, myp = y - H * 0.5 + Math.sin(aim) * H * 0.3;
@@ -1837,14 +2177,18 @@ function drawPlayer(p, r, x, y, aim, now, ghost = false) {
   if (fl & 1) { ctx.strokeStyle = 'rgba(120,200,255,.8)'; ctx.fillStyle = 'rgba(120,200,255,.15)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, cy, R, 0, 7); ctx.fill(); ctx.stroke(); }
   if (fl & 2) { ctx.strokeStyle = 'rgba(255,220,120,.9)'; ctx.lineWidth = 5; ctx.beginPath(); ctx.arc(x, cy, R * 0.95, aim - 1, aim + 1); ctx.stroke(); }
   if (fl & 4) { ctx.fillStyle = 'rgba(255,180,70,.22)'; ctx.beginPath(); ctx.arc(x, cy, R * 0.9, 0, 7); ctx.fill(); }
+  if (fl & 65536) { // protection des émetteurs : écailles bleues qui tournent
+    ctx.strokeStyle = `rgba(90,160,255,${0.6 + Math.sin(now / 160) * 0.2})`; ctx.lineWidth = 3;
+    for (let k = 0; k < 6; k++) { const a0 = now / 600 + k * Math.PI / 3; ctx.beginPath(); ctx.arc(x, cy, R * 0.98, a0, a0 + 0.6); ctx.stroke(); }
+  }
   if (fl & 2048) { ctx.strokeStyle = `rgba(255,90,90,${0.5 + Math.sin(now / 150) * 0.2})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, cy, R * 1.05, 0, 7); ctx.stroke(); }
   if (fl & 4096) { ctx.fillStyle = `rgba(255,220,120,${0.15 + Math.sin(now / 120) * 0.08})`; ctx.beginPath(); ctx.arc(x, cy, R, 0, 7); ctx.fill(); }
   if (fl & 1024) { ctx.strokeStyle = '#8a9aa8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(x, y, H * 0.45, H * 0.16, 0, 0, 7); ctx.stroke(); }
   if (fl & 512) for (let k = 0; k < 3; k++) { const a_ = now / 250 + k * 2.09; label('✦', x + Math.cos(a_) * 16, y - H - 2 + Math.sin(a_) * 5, '#ffe14d', 12); }
   // produits du Pharmacologue : pastilles au-dessus de la tête
   { let px_ = x - 14; for (const [bit, col] of [[64, '#ff5d5d'], [128, '#5aa0ff'], [256, '#7dff8a'], [8192, '#888']]) if (fl & bit) { ctx.fillStyle = col; ctx.beginPath(); ctx.arc(px_, y - H - 26, 4.5, 0, 7); ctx.fill(); ctx.strokeStyle = '#000'; ctx.lineWidth = 1; ctx.stroke(); px_ += 10; } }
-  // jauge de classe (pression du Bioréacteur, carburant du Pyrotechnicien)
-  if (r.cls === 'bioreactor' || r.cls === 'pyro') {
+  // jauge de classe (pression du Bioréacteur)
+  if (r.cls === 'bioreactor') {
     const v = (p[12] || 0) / 100, wv = 44, hot = r.cls === 'bioreactor' && v > 0.7;
     ctx.fillStyle = 'rgba(0,0,0,.6)'; ctx.fillRect(x - wv / 2 - 1, y + 8, wv + 2, 6);
     ctx.fillStyle = r.cls === 'pyro' ? '#ffb347' : v > 0.9 ? (((now / 120) | 0) % 2 ? '#ff3c3c' : '#fff') : hot ? '#ff7a2e' : '#7fd7ff';
@@ -1940,6 +2284,9 @@ function drawFx(now, b) {
       const tt = age / 1000;
       ctx.globalAlpha = 1 - k; ctx.fillStyle = f.c;
       ctx.fillRect(f.x + f.vx * tt - f.s / 2, f.y + f.vy * tt - f.s / 2, f.s, f.s);
+    } else if (f.k === 'tracer') { // traçante anti-aérienne
+      ctx.globalAlpha = 1 - k; ctx.strokeStyle = '#ffe08a'; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.moveTo(f.x0, f.y0); ctx.lineTo(f.x1, f.y1); ctx.stroke();
     } else if (f.k === 'ring') {
       ctx.globalAlpha = 1 - k; ctx.strokeStyle = f.c; ctx.lineWidth = 10 * (1 - k) + 2;
       ctx.beginPath(); ctx.arc(f.x, f.y, f.r * (0.3 + 0.7 * Math.sqrt(k)), 0, 7); ctx.stroke();
@@ -2194,7 +2541,7 @@ function frame(ts) {
   const q = new URLSearchParams(location.search);
   if (q.get('auto')) {
     S.selCls = q.get('cls') || S.selCls;
-    const tryJoin = () => { if (S.ws?.readyState === 1) { send({ t: 'join', name: q.get('auto'), cls: S.selCls }); if (q.get('start')) setTimeout(() => send({ t: 'start' }), 300); } else setTimeout(tryJoin, 100); };
+    const tryJoin = () => { if (S.ws?.readyState === 1) { send({ t: 'join', name: q.get('auto'), cls: q.get('cls') || S.selCls }); if (q.get('start')) setTimeout(() => send({ t: 'start' }), 300); } else setTimeout(tryJoin, 100); };
     tryJoin();
     if (q.get('dbg')) S.autoDbg = JSON.parse(q.get('dbg'));
     if (q.get('tal')) setTimeout(() => toggleTalents(true), 1500);

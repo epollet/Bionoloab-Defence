@@ -2,6 +2,25 @@
 import { makeGroundBits } from './proc.js';
 const WALL_HALF = 26, WALL_H = 58, PILLAR_R = 34, CLIFF_H = 66, LABWALL_H = 78;
 
+// sacs de sable : trois teintes de toile de jute
+const SAND_FACE = [['#a88d5c', 'rgba(0,0,0,.2)'], ['#b39866', 'rgba(0,0,0,.2)'], ['#9c8253', 'rgba(0,0,0,.2)']];
+const SAND_TOP = [['#d4bd8a'], ['#dcc795'], ['#c9b27e']];
+// découpe un muret de sacs de sable en pans : vue de face (deco_sandwall) s'il est plutôt est-ouest,
+// vue de côté (deco_sandwall_side, qui s'éloigne vers le haut à droite) s'il est plutôt nord-sud ; les pans se chevauchent
+export function wallPieces(ax, ay, bx, by, sc) {
+  const dx = bx - ax, dy = by - ay, L = Math.hypot(dx, dy) || 1, out = [];
+  if (Math.abs(dy) > Math.abs(dx) * 0.9) {
+    const n = Math.max(1, Math.round(L / (62 * sc)));
+    const fl = (dy < 0 ? dx : -dx) < 0; // l'image monte vers la droite : retournée si le bout éloigné (en haut) est à gauche
+    for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; out.push({ x: ax + dx * t, y: ay + dy * t, w: 44 * sc, fl, side: true }); }
+    out.sort((p, q) => p.y - q.y);
+    return out;
+  }
+  const n = Math.max(1, Math.round(L / (70 * sc)));
+  const w = Math.min(86 * sc, Math.max(48 * sc, Math.abs(dx) / n * 1.2 + 26 * sc));
+  for (let i = 0; i < n; i++) { const t = (i + 0.5) / n; out.push({ x: ax + dx * t, y: ay + dy * t, w, fl: i % 2 === 1 }); }
+  return out;
+}
 export class World {
   constructor(G, map) {
     this.G = G; // { ctx, IMG, drawSprite, shadow, hpBar, label }
@@ -47,6 +66,17 @@ export class World {
     for (const o of map.obstacles || []) this.circles.push(o);
     // crêtes rocheuses : boîtes en relief
     this.ridgeBoxes = (map.ridgeSegs || []).map(([ax, ay, bx, by]) => this.box(ax, ay, bx, by, 30, 72));
+    // sacs de sable : chaque rangée est découpée en sacs (petites boîtes arrondies), deux couches décalées
+    this.sandBoxes = []; this.sandWalls = [];
+    for (const [ax, ay, bx, by] of map.sandbags || []) {
+      this.sandWalls.push(...wallPieces(ax, ay, bx, by, 1));
+      const L = Math.hypot(bx - ax, by - ay), n = Math.max(1, Math.round(L / 30));
+      for (let i = 0; i < n; i++) {
+        const t0 = i / n, t1 = (i + 1) / n;
+        this.sandBoxes.push({ b: this.box(ax + (bx - ax) * t0, ay + (by - ay) * t0, ax + (bx - ax) * (t1 - 0.04), ay + (by - ay) * (t1 - 0.04), 13, 16), v: i % 3 });
+        if (i < n - 1) { const u0 = t0 + 0.5 / n, u1 = t1 + 0.5 / n - 0.04; this.sandBoxes.push({ b: this.box(ax + (bx - ax) * u0, ay + (by - ay) * u0 + 1, ax + (bx - ax) * u1, ay + (by - ay) * u1 + 1, 10, 30), v: (i + 1) % 3, top: true }); }
+      }
+    }
     this.roofAlpha = null;
     this.gateShake = [0, 0, 0];
   }
@@ -72,7 +102,9 @@ export class World {
     ctx.globalAlpha = alpha;
     const K = this.tk || 1, y0 = this.ty0 || 0;
     const base = K === 1 ? b.base : b.base.map(([x, y]) => [x, y0 + (y - y0) * K]);
-    for (let i = 0; i < 4; i++) {
+    // faces peintes de l'arrière vers l'avant (sinon, sur une boîte en diagonale, une face cachée recouvre la face visible)
+    const order = [0, 1, 2, 3].sort((i, j) => (base[i][1] + base[(i + 1) % 4][1]) - (base[j][1] + base[(j + 1) % 4][1]));
+    for (const i of order) {
       const p = base[i], q = base[(i + 1) % 4];
       ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.lineTo(q[0], q[1] - b.hgt); ctx.lineTo(p[0], p[1] - b.hgt); ctx.closePath();
       for (const f of face) { ctx.fillStyle = f; ctx.fill(); }
@@ -219,17 +251,6 @@ export class World {
     ctx.restore();
   }
 
-  drawSignboard(x, y) {
-    const ctx = this.G.ctx;
-    ctx.fillStyle = '#5b4a3a'; ctx.fillRect(x - 92, y - 70, 8, 70); ctx.fillRect(x + 84, y - 70, 8, 70);
-    ctx.strokeStyle = '#1d1a14'; ctx.lineWidth = 2; ctx.strokeRect(x - 92, y - 70, 8, 70); ctx.strokeRect(x + 84, y - 70, 8, 70);
-    ctx.fillStyle = '#16343a'; ctx.fillRect(x - 108, y - 128, 216, 62);
-    ctx.strokeStyle = '#3fb3a8'; ctx.lineWidth = 4; ctx.strokeRect(x - 108, y - 128, 216, 62);
-    this.helix(x - 80, y - 97, 30, 22);
-    this.G.label('BIONOLABS', x + 18, y - 98, '#7fffe9', 22);
-    this.G.label('Laboratoire zebrafish', x + 18, y - 78, '#cfe', 12);
-  }
-
   // ------------------------------------------------------------------ sol : cour pavée adoucie + herbe semée
   buildGround(map) {
     // cour : ellipse pavée aux bords irréguliers et fondus (pré-rendue une fois)
@@ -256,7 +277,7 @@ export class World {
     // herbe semée : touffes et cailloux, indexés sur une grille pour l'affichage
     this.bits = makeGroundBits();
     const pg = new Map(), PC = 100;
-    for (const pl of [map.trunk, ...map.branches, map.shopPath || []]) for (const [x, y] of pl) { const k = `${Math.floor(x / PC)},${Math.floor(y / PC)}`; if (!pg.has(k)) pg.set(k, []); pg.get(k).push([x, y]); }
+    for (const pl of [map.trunk, ...map.branches, map.shopPath || [], map.armory?.path || []]) for (const [x, y] of pl) { const k = `${Math.floor(x / PC)},${Math.floor(y / PC)}`; if (!pg.has(k)) pg.set(k, []); pg.get(k).push([x, y]); }
     const pathDist = (x, y) => {
       let best = 1e9; const gx = Math.floor(x / PC), gy = Math.floor(y / PC);
       for (let i = -2; i <= 2; i++) for (let j = -2; j <= 2; j++) for (const [px, py] of pg.get(`${gx + i},${gy + j}`) || []) { const d = (px - x) ** 2 + (py - y) ** 2; if (d < best) best = d; }
@@ -311,7 +332,7 @@ export class World {
         const qx = ax + t * dx, qy = ay + t * dy, d = Math.hypot(x - qx, y - qy);
         if (d < m && d > 1e-6) { x = qx + (x - qx) / d * m; y = qy + (y - qy) / d * m; }
       }
-      for (const [cx, cy, cr] of this.circles) {
+      for (const [cx, cy, cr] of this.allCircles || this.circles) {
         if (Math.abs(x - cx) > cr + r || Math.abs(y - cy) > cr + r) continue;
         const d = Math.hypot(x - cx, y - cy);
         if (d > 0 && d < cr + r) { x = cx + (x - cx) / d * (cr + r); y = cy + (y - cy) / d * (cr + r); }
@@ -494,7 +515,7 @@ export class World {
     ctx.strokeStyle = '#3d2610'; ctx.lineWidth = 4; ctx.stroke();
   }
 
-  // garde-corps debout d'une plateforme en bois (tour de guet, balcon) : petits tronçons triés en profondeur
+  // garde-corps en bois debout d'une plateforme (tour de guet, balcon) : petits tronçons triés en profondeur
   railItems(q, list) {
     const poly = q.poly, n = poly.length;
     const veil = this.G.decoVeil || 'rgba(0,0,0,0)';
@@ -586,6 +607,9 @@ export class World {
     const rockFace = [this.P.cliff || '#7a6550', 'rgba(20,10,0,.3)', veil], rockTop = [this.P.cliff || '#8a7560', 'rgba(110,140,60,.35)', veil];
     for (const b of this.ridgeBoxes) if (inView(b.x, b.y)) list.push({ y: b.y, f: () => this.drawBox(b, rockFace, rockTop, 'rgba(30,20,10,.5)') });
     for (const q of this.plateaus) if (q.kind === 'watch' && inView(q.c[0], q.c[1], 200)) this.railItems(q, list);
+    if (this.G.IMG.deco_sandwall) { // murets de sacs de sable (image d'un pan de mur)
+      for (const s of this.sandWalls) if (inView(s.x, s.y, 120)) list.push({ y: s.y, f: () => this.G.drawSprite(s.side ? 'deco_sandwall_side' : 'deco_sandwall', s.x, s.y + 6, s.w, { flip: s.fl }) });
+    } else for (const s of this.sandBoxes) if (inView(s.b.x, s.b.y, 100)) list.push({ y: s.b.y + (s.top ? 0.3 : 0), f: () => this.drawBox(s.b, SAND_FACE[s.v], SAND_TOP[s.v], 'rgba(70,50,20,.55)') });
     // portes
     m.gates.forEach((g, i) => {
       if (!inView(g.x, g.y, 400)) return;
@@ -655,7 +679,6 @@ export class World {
       if (m.office) { const orc = m.office.rect; list.push({ y: orc[3] + 1, f: () => this.drawRoof([orc[0], orc[1], orc[2] - 14, orc[3]], 74, this.labRoof, 'office') }); }
       const ppos = snap.p.map((q) => [q[1], q[2]]);
       list.push({ y: y1 + 15, f: () => this.drawLabDoor(now, ppos) });
-      list.push({ y: y1 + 150, f: () => this.drawSignboard(x1 + 230, y1 + 150) });
       if (showInterior) for (const [k, x, y, w] of m.interior) list.push({ y, f: () => { this.G.shadow(x, y + 6, w * 0.4, 12); this.G.drawSprite(k, x, y + 14, w, { fallback: '#8a7', filter: this.G.decoFilter }); } });
       const chefFrame = IMGOK(this.G.IMG, 'chef_olivier_stir') && Math.floor(now / 600) % 2 ? 'chef_olivier_stir' : 'chef_olivier';
       if (showInterior) list.push({ y: m.chef[1], f: () => {

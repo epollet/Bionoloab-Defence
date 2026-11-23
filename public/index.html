@@ -10,31 +10,17 @@
 </head>
 <body>
 <canvas id="game"></canvas>
-<canvas id="confetti"></canvas>
-
-<!-- ===================== ANNIVERSAIRE ===================== -->
-<div id="bday" class="screen">
-  <div class="bday-bg"></div>
-  <div class="balloons"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
-  <div class="bday-box">
-    <div class="bday-top">🎉 Bionomous 🎉</div>
-    <div class="bday-seven"><span class="candles"><b></b><b></b><b></b><b></b><b></b><b></b><b></b></span>7</div>
-    <h1 class="bday-title">Joyeux anniversaire&nbsp;!</h1>
-    <p class="bday-sub">7 ans de recherche, de passion… et de larves de zebrafish 🐟</p>
-    <button id="bdayBtn" class="big">Entrer dans le labo 🎂</button>
-  </div>
-</div>
 
 <!-- ===================== MENU ===================== -->
 <div id="menu" class="screen">
   <div class="menu-bg"></div>
   <div class="menu-panel">
-    <div class="bday-banner">🎉 Bionomous fête ses 7 ans ! 🎂</div>
     <h1>BIONOLABS <span>DEFENSE</span></h1>
     <p class="tag">Les larves de zebrafish remontent depuis la mer. Défendez le labo, détruisez leurs tours, terrassez la Reine Larve.</p>
     <label class="field">Pseudo <input id="name" maxlength="16" placeholder="Votre pseudo" autocomplete="off"></label>
     <div id="classes"></div>
     <div id="classDesc"></div>
+    <div id="progInfo"></div>
     <button id="joinBtn" class="big">Rejoindre l'équipe</button>
     <div id="online"></div>
   </div>
@@ -82,6 +68,7 @@
     <div id="abilities"></div>
     <div id="xpbar"><div id="xpFill"></div></div>
     <div id="hpbar"><div id="hpFill"></div><span id="hpTxt"></span></div>
+    <div id="buffs"></div>
   </div>
   <div id="special" class="hidden"></div>
   <div id="rts" class="hidden"></div>
@@ -91,7 +78,6 @@
   <input id="chatin" class="hidden" maxlength="120" placeholder="Message à l'équipe… (Entrée)">
   <div id="downmsg" class="hidden"></div>
   <div id="perf" class="hidden"></div>
-  <div id="highTag" class="hidden">▲ Position surélevée : +30% de portée, +15% de dégâts · hors d'atteinte des larves au corps à corps</div>
 </div>
 
 <!-- ===================== TALENTS ===================== -->
@@ -100,7 +86,7 @@
     <h2>Arbre de talents <small id="talPts"></small></h2>
     <p id="talDesc" class="tal-desc"></p>
     <div id="talGrid"></div>
-    <p class="hint">Cliquez pour investir un point · Tab ou Échap pour fermer</p>
+    <p class="hint">Cliquez sur une case pour investir un point · glissez pour déplacer l’arbre · molette pour zoomer · Tab ou Échap pour fermer</p>
   </div>
 </div>
 
@@ -140,6 +126,7 @@
           <button data-c="hide">Inciblable</button>
           <button data-c="fog">Sans brouillard</button>
           <button data-c="fly">Vol (traverse tout)</button>
+          <button id="cheatUnlock">Tout débloquer (ce pseudo)</button>
         </div>
         <b>Niveau de menace</b>
         <div class="esc-row"><button data-th="-5">−5</button><button data-th="-1">−1</button><span class="th-val" id="cheatTh">?</span><button data-th="1">+1</button><button data-th="5">+5</button></div>

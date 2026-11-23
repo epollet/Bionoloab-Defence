@@ -17,6 +17,8 @@ export class Fog {
       (map.shopSegs || []).slice(0, 5).map((s) => ({ ...mk(s), room: map.shopRect })),
       ((map.office && map.office.segs) || []).map((s) => ({ ...mk(s), room: map.office.rect })));
     this.ridges = (map.ridgeSegs || []).map(mk);
+    // bâtiments : à l'intérieur, on voit toute la pièce, sans tenir compte du cône de vision
+    this.rooms = [map.labRect, map.shopRect, map.office && map.office.rect].filter(Boolean);
     this.cliffs = [];
     for (const q of map.plateaus) {
       if (q.kind === 'watch') continue;
@@ -60,6 +62,10 @@ export class Fog {
   polygon(vx, vy, aim, cone, high, gateKey, rad = 0, mul = 1) {
     const segs = this.occluders(vx, vy, high, gateKey, rad, mul);
     const inRoom = (r) => vx > r[0] && vx < r[2] && vy > r[1] && vy < r[3];
+    const room = rad ? null : this.rooms.find(inRoom);
+    // portée qui atteint tous les murs de la pièce (au-delà, les murs arrêtent les rayons ; par la porte on voit un peu dehors)
+    const roomR = room ? Math.max(...[[room[0], room[1]], [room[2], room[1]], [room[0], room[3]], [room[2], room[3]]].map(([x, y]) => Math.hypot(x - vx, y - vy))) + 30 : 0;
+    if (room) cone = false;
     if (this.nRays !== RAYS) this.buildDirs();
     const dirs = rad && !cone ? this.dirsSmall : this.dirs, NR_ = dirs.length;
     const pts = new Float32Array(NR_ * 2);
@@ -67,7 +73,7 @@ export class Fog {
     for (let i = 0; i < NR_; i++) {
       const [a, dx, dy] = dirs[i];
       const hb = (high ? HIGH_BONUS : 1) * this.visionMul * mul, CR = CONE_RANGE * hb, NR = rad || NEAR_RANGE * (high ? 1.6 : 1);
-      let range = NR;
+      let range = roomR || NR;
       if (cone) {
         const d = Math.abs(((a - aim + Math.PI * 3) % (Math.PI * 2)) - Math.PI);
         if (d < CONE_HALF) range = CR;
@@ -92,7 +98,7 @@ export class Fog {
       pts[i * 2] = px; pts[i * 2 + 1] = py;
       if (px < minx) minx = px; if (px > maxx) maxx = px; if (py < miny) miny = py; if (py > maxy) maxy = py;
     }
-    return { pts, bb: [minx, miny, maxx, maxy] };
+    return { pts, bb: [minx, miny, maxx, maxy], roomR };
   }
 
   // viewers : [{id, x, y, aim, cone, high}]
@@ -107,7 +113,7 @@ export class Fog {
       const key = `${Math.round(v.x / q)},${Math.round(v.y / q)},${v.cone ? Math.round(v.aim / 0.03) : 'n'},${v.high ? 1 : 0},${gateKey},${this.visionMul},${v.rad || 0},${v.mul || 1}`;
       let c = this.cache.get(v.id);
       if (!c || c.key !== key) { c = { key, ...this.polygon(v.x, v.y, v.aim, v.cone, v.high, gateKey, v.rad || 0, v.mul || 1) }; this.cache.set(v.id, c); }
-      return { v, pts: c.pts, bb: c.bb };
+      return { v, pts: c.pts, bb: c.bb, roomR: c.roomR };
     });
     for (const id of this.cache.keys()) if (!seen.has(id)) this.cache.delete(id);
   }
@@ -143,9 +149,9 @@ export class Fog {
     c.setTransform(k, 0, 0, k * tilt, FOG_SCALE * (vw / 2 + shakeX) - camX * k, FOG_SCALE * (vh / 2 + shakeY) - camY * k * tilt);
     // partie du monde à l'écran : les polygones hors champ ne sont pas dessinés
     const hw = vw / 2 / zoom + 40, hh = vh / 2 / zoom / tilt + 40;
-    for (const { v, pts, bb } of this.polys) {
+    for (const { v, pts, bb, roomR } of this.polys) {
       if (bb[2] < camX - hw || bb[0] > camX + hw || bb[3] < camY - hh || bb[1] > camY + hh) continue;
-      const vr = v.rad ? v.rad * 1.15 : CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul * (v.mul || 1);
+      const vr = Math.max(roomR ? roomR * 2 : 0, v.rad ? v.rad * 1.15 : CONE_RANGE * (v.high ? HIGH_BONUS : 1) * this.visionMul * (v.mul || 1));
       const g = c.createRadialGradient(v.x, v.y, 0, v.x, v.y, vr);
       g.addColorStop(0, 'rgba(0,0,0,1)'); g.addColorStop(0.55, 'rgba(0,0,0,1)'); g.addColorStop(1, 'rgba(0,0,0,0)');
       c.fillStyle = g;

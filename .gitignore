@@ -19,3 +19,6 @@ Thumbs.db
 desktop.ini
 .vscode/
 .idea/
+
+# Progression des joueurs (personnages débloqués), propre à chaque installation
+data/
