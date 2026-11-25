@@ -49,9 +49,18 @@ export class World {
     // collisions
     this.segs = [];
     for (const s of map.wallSegs) this.segs.push([...s, WALL_HALF]);
+    // niveaux : 1 = ne bloque que le sol (rebord sous la passerelle), 2 = ne bloque que ce qui est en hauteur (garde-corps de la passerelle)
+    this.segLayer = [];
     for (const q of map.plateaus) {
       const n = q.poly.length;
-      for (let k = 0; k < n; k++) if (k !== q.ramp && k !== (q.ramp + 1) % n) this.segs.push([...q.poly[k], ...q.poly[(k + 1) % n], 6]);
+      for (let k = 0; k < n; k++) if (k !== q.ramp && k !== (q.ramp + 1) % n) {
+        this.segLayer[this.segs.length] = (q.open || []).includes(k) ? 1 : 0;
+        this.segs.push([...q.poly[k], ...q.poly[(k + 1) % n], 6]);
+      }
+    }
+    if (map.overpass) {
+      const [a, b, c, d] = map.overpass.poly;
+      for (const sg of [[...a, ...d], [...b, ...c]]) { this.segLayer[this.segs.length] = 2; this.segs.push([...sg, 6]); }
     }
     for (const s of map.labSegs) this.segs.push([...s, 12]);
     for (const s of map.shopSegs || []) this.segs.push([...s, 12]);
@@ -324,10 +333,12 @@ export class World {
   }
 
   // ------------------------------------------------------------------ collisions (prédiction locale)
-  push(x, y, r) {
+  push(x, y, r, high = false) {
+    const skip = high ? 1 : 2, L = this.segLayer || [];
     for (let it = 0; it < 2; it++) {
-      for (const [ax, ay, bx, by, h] of this.segs) {
-        if (x < Math.min(ax, bx) - 80 || x > Math.max(ax, bx) + 80 || y < Math.min(ay, by) - 80 || y > Math.max(ay, by) + 80) continue;
+      for (let i = 0; i < this.segs.length; i++) {
+        const [ax, ay, bx, by, h] = this.segs[i];
+        if (x < Math.min(ax, bx) - 80 || x > Math.max(ax, bx) + 80 || y < Math.min(ay, by) - 80 || y > Math.max(ay, by) + 80 || L[i] === skip) continue;
         const m = r + h, dx = bx - ax, dy = by - ay, l2 = dx * dx + dy * dy;
         const t = l2 ? Math.max(0, Math.min(1, ((x - ax) * dx + (y - ay) * dy) / l2)) : 0;
         const qx = ax + t * dx, qy = ay + t * dy, d = Math.hypot(x - qx, y - qy);
@@ -413,8 +424,10 @@ export class World {
 
   drawPlateaus(view) {
     const { ctx } = this.G;
+    // falaises et plateaux d'abord, tours de guet ensuite : le dessus d'une falaise ne recouvre pas le plancher des tours posées dessus
+    for (const q of this.plateaus) if (q.kind === 'watch' && !(q.bb[2] < view[0] || q.bb[0] > view[2] || q.bb[3] < view[1] || q.bb[1] - 60 > view[3])) this.watchLater = (this.watchLater || []).concat([q]);
     for (const q of this.plateaus) {
-      if (q.kind === 'watch') { if (!(q.bb[2] < view[0] || q.bb[0] > view[2] || q.bb[3] < view[1] || q.bb[1] - 60 > view[3])) this.drawWatch(q); continue; }
+      if (q.kind === 'watch') continue;
       if (q.bb[2] < view[0] || q.bb[0] > view[2] || q.bb[3] < view[1] || q.bb[1] - 60 > view[3]) continue;
       const poly = q.poly, n = poly.length;
       // ombre portée
@@ -427,7 +440,10 @@ export class World {
         if (q.rampEdges.includes(k)) continue;
         const p = poly[k], o = poly[(k + 1) % n];
         if (o[0] - p[0] > 0 && false) continue;
-        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(o[0], o[1]); ctx.lineTo(o[0], o[1] + CLIFF_H); ctx.lineTo(p[0], p[1] + CLIFF_H); ctx.closePath();
+        // bord presque nord-sud : sa face ne se verrait pas de face ; on l'incline un peu vers l'extérieur pour lire la hauteur
+        const vert = Math.abs(o[0] - p[0]) < Math.abs(o[1] - p[1]) * 0.5;
+        const sx = vert ? Math.sign((p[0] + o[0]) / 2 - q.c[0]) * 18 : 0;
+        ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(o[0], o[1]); ctx.lineTo(o[0] + sx, o[1] + CLIFF_H); ctx.lineTo(p[0] + sx, p[1] + CLIFF_H); ctx.closePath();
         ctx.fillStyle = this.P.cliff || '#7a6550'; ctx.fill();
         // ombrage selon l'orientation
         const sh = 0.15 + 0.3 * Math.max(0, (p[0] - o[0]) / (Math.hypot(o[0] - p[0], o[1] - p[1]) || 1));
@@ -436,7 +452,7 @@ export class World {
       // dessus
       ctx.beginPath(); poly.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
       ctx.fillStyle = this.P.grass || '#5a8f45'; ctx.fill();
-      ctx.fillStyle = 'rgba(255,250,200,.16)'; ctx.fill();
+      ctx.fillStyle = q.cliff ? 'rgba(255,248,205,.24)' : 'rgba(255,250,200,.16)'; ctx.fill(); // dessus ensoleillé
       ctx.save(); ctx.clip(); ctx.strokeStyle = 'rgba(0,0,0,.12)'; ctx.lineWidth = 26; ctx.stroke(); ctx.restore();
       // bord
       ctx.lineWidth = 5; ctx.strokeStyle = 'rgba(200,220,120,.95)';
@@ -448,6 +464,27 @@ export class World {
       }
       ctx.stroke();
     }
+    for (const q of this.watchLater || []) this.drawWatch(q);
+    this.watchLater = null;
+  }
+
+  // passerelle de pierre entre les deux falaises du couloir, au-dessus du chemin (dessinée dans le repère du sol)
+  drawOverpass(ov) {
+    const ctx = this.G.ctx, [a, b, c, d] = ov.poly, H = CLIFF_H;
+    // face avant (sud) avec une arche sombre : on devine le passage dessous
+    ctx.beginPath(); ctx.moveTo(d[0], d[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(c[0], c[1] + H); ctx.lineTo(d[0], d[1] + H); ctx.closePath();
+    ctx.fillStyle = this.P.stone || '#8a8378'; ctx.fill(); ctx.fillStyle = 'rgba(30,20,10,.32)'; ctx.fill();
+    const mx = (c[0] + d[0]) / 2, my = (c[1] + d[1]) / 2 + H, w = (c[0] - d[0]) * 0.34;
+    ctx.beginPath(); ctx.moveTo(mx - w, my); ctx.lineTo(mx - w, my - H * 0.42); ctx.ellipse(mx, my - H * 0.42, w, H * 0.42, 0, Math.PI, 0); ctx.lineTo(mx + w, my); ctx.closePath();
+    const g = ctx.createLinearGradient(0, my - H * 0.85, 0, my); g.addColorStop(0, 'rgba(10,8,6,.95)'); g.addColorStop(1, 'rgba(10,8,6,.55)');
+    ctx.fillStyle = g; ctx.fill();
+    // tablier
+    ctx.beginPath(); [a, b, c, d].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
+    ctx.fillStyle = this.P.stone || '#9a9386'; ctx.fill(); ctx.fillStyle = 'rgba(255,245,220,.12)'; ctx.fill();
+    ctx.strokeStyle = 'rgba(40,30,20,.35)'; ctx.lineWidth = 1.5;
+    for (let y = Math.min(a[1], b[1]) + 22; y < Math.max(c[1], d[1]) - 6; y += 22) { ctx.beginPath(); ctx.moveTo(a[0] + 4, y); ctx.lineTo(b[0] - 4, y); ctx.stroke(); } // dalles
+    ctx.strokeStyle = 'rgba(30,20,10,.7)'; ctx.lineWidth = 3;
+    ctx.beginPath(); [a, b, c, d].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke();
   }
 
   woodPattern() {
@@ -464,37 +501,55 @@ export class World {
     const ctx = this.G.ctx;
     const [a, , c, d, e] = q.ramp;
     const L = (p, r, t) => [p[0] + (r[0] - p[0]) * t, p[1] + (r[1] - p[1]) * t];
-    const wood = kind === 'wood', N = wood ? 5 : 7;
-    // assise sombre sous les marches
-    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1] + 6); ctx.lineTo(e[0], e[1] + 6); ctx.closePath();
-    ctx.fillStyle = wood ? '#3d2610' : '#4d463d'; ctx.fill();
-    for (let i = 0; i < N; i++) {
-      const t0 = i / N, t1 = (i + 1) / N;
-      const p0 = L(a, e, t0), p1 = L(c, d, t0), p2 = L(c, d, t1), p3 = L(a, e, t1);
-      // contremarche (bande sombre) puis marche (claire), légèrement décalées pour l'effet de relief
-      ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath();
-      ctx.fillStyle = wood ? (i % 2 ? '#a8743f' : '#b27c44') : (i % 2 ? '#b9b2a3' : '#c7c0b1'); ctx.fill();
-      const r = 0.38;
-      const q0 = L(p3, p0, r), q1 = L(p2, p1, r);
-      ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath();
-      ctx.fillStyle = wood ? 'rgba(60,35,15,.55)' : 'rgba(70,62,52,.55)'; ctx.fill();
-      ctx.strokeStyle = wood ? 'rgba(40,25,10,.8)' : 'rgba(50,45,38,.7)'; ctx.lineWidth = 1.5;
-      ctx.beginPath(); ctx.moveTo(p3[0], p3[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
-    }
-    if (wood) {
-      // limons (les rampes sont dessinées debout, voir railItems)
-      ctx.strokeStyle = '#5b3d1f'; ctx.lineWidth = 6;
-      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(e[0], e[1]); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
-    } else {
-      // bordures de pierre + rochers au pied et en haut
-      ctx.strokeStyle = '#6f6a62'; ctx.lineWidth = 9;
-      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(e[0], e[1]); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
-      ctx.strokeStyle = 'rgba(30,25,20,.6)'; ctx.lineWidth = 2; ctx.stroke();
-      for (const [p, s] of [[e, 15], [d, 15], [a, 11], [c, 11]]) {
-        ctx.beginPath(); ctx.ellipse(p[0], p[1] - 4, s, s * 0.75, 0.3, 0, 7); ctx.fillStyle = '#8d877c'; ctx.fill();
-        ctx.strokeStyle = 'rgba(30,25,20,.7)'; ctx.lineWidth = 2; ctx.stroke();
-        ctx.beginPath(); ctx.ellipse(p[0] - s * 0.3, p[1] - 4 - s * 0.3, s * 0.35, s * 0.25, 0, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fill();
+    const wood = kind === 'wood';
+    if (wood) { // escalier de bois des tours de guet : marches dessinées en pente
+      const N = 5;
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(d[0], d[1] + 6); ctx.lineTo(e[0], e[1] + 6); ctx.closePath();
+      ctx.fillStyle = '#3d2610'; ctx.fill();
+      for (let i = 0; i < N; i++) {
+        const t0 = i / N, t1 = (i + 1) / N;
+        const p0 = L(a, e, t0), p1 = L(c, d, t0), p2 = L(c, d, t1), p3 = L(a, e, t1);
+        ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath();
+        ctx.fillStyle = i % 2 ? '#a8743f' : '#b27c44'; ctx.fill();
+        const q0 = L(p3, p0, 0.38), q1 = L(p2, p1, 0.38);
+        ctx.beginPath(); ctx.moveTo(q0[0], q0[1]); ctx.lineTo(q1[0], q1[1]); ctx.lineTo(p2[0], p2[1]); ctx.lineTo(p3[0], p3[1]); ctx.closePath();
+        ctx.fillStyle = 'rgba(60,35,15,.55)'; ctx.fill();
+        ctx.strokeStyle = 'rgba(40,25,10,.8)'; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.moveTo(p3[0], p3[1]); ctx.lineTo(p2[0], p2[1]); ctx.stroke();
       }
+      ctx.strokeStyle = '#5b3d1f'; ctx.lineWidth = 6; // limons (les rampes sont dessinées debout, voir railItems)
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(e[0], e[1]); ctx.moveTo(c[0], c[1]); ctx.lineTo(d[0], d[1]); ctx.stroke();
+      return;
+    }
+    // escalier de pierre en vraies marches : chaque marche est un palier horizontal, un cran plus bas que la précédente
+    const N = 7, H = CLIFF_H;
+    const ea = [e[0], e[1] - H], dc = [d[0], d[1] - H]; // bas de l'escalier au niveau du haut (avant de descendre)
+    const A = (t, k) => { const p = L(a, ea, t); return [p[0], p[1] + H * k / N]; }; // bord « a », descendu de k crans
+    const C = (t, k) => { const p = L(c, dc, t); return [p[0], p[1] + H * k / N]; };
+    const poly = (pts, fill) => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
+    const front = a[1] >= c[1] ? A : C; // côté visible (le plus au sud)
+    // joue (flanc) en escalier, côté visible : on lit la hauteur de chaque marche
+    const cheek = [front(0, 0)];
+    for (let i = 0; i < N; i++) { cheek.push(front(i / N, i + 1)); cheek.push(front((i + 1) / N, i + 1)); }
+    cheek.push(front(1, N)); cheek.push(front(0, N));
+    poly(cheek, this.P.cliff || '#7a6550'); poly(cheek, 'rgba(20,10,0,.3)');
+    for (let i = 0; i < N; i++) {
+      const t0 = i / N, t1 = (i + 1) / N, k = i + 1;
+      // contremarche (visible quand l'escalier descend vers le bas de l'écran), puis marche
+      poly([A(t0, k - 1), C(t0, k - 1), C(t0, k), A(t0, k)], '#6f685d');
+      poly([A(t0, k), C(t0, k), C(t1, k), A(t1, k)], i % 2 ? '#bdb6a7' : '#c9c2b3');
+      const [p0, p1] = [A(t1, k), C(t1, k)];
+      ctx.strokeStyle = 'rgba(50,45,38,.75)'; ctx.lineWidth = 2; ctx.beginPath(); ctx.moveTo(p0[0], p0[1]); ctx.lineTo(p1[0], p1[1]); ctx.stroke(); // nez de marche
+    }
+    // ombre au pied de la joue
+    const f0 = front(0, N), f1 = front(1, N);
+    poly([f0, f1, [f1[0] + 8, f1[1] + 10], [f0[0] + 14, f0[1] + 10]], 'rgba(0,0,0,.22)');
+    // bordure du côté visible et rochers au pied et en haut
+    ctx.strokeStyle = 'rgba(30,25,20,.6)'; ctx.lineWidth = 2;
+    ctx.beginPath(); cheek.slice(0, 2 * N + 1).forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.stroke();
+    for (const [p, s] of [[A(1, N), 15], [C(1, N), 15], [a, 11], [c, 11]]) {
+      ctx.beginPath(); ctx.ellipse(p[0], p[1] - 4, s, s * 0.75, 0.3, 0, 7); ctx.fillStyle = '#8d877c'; ctx.fill();
+      ctx.strokeStyle = 'rgba(30,25,20,.7)'; ctx.lineWidth = 2; ctx.stroke();
+      ctx.beginPath(); ctx.ellipse(p[0] - s * 0.3, p[1] - 4 - s * 0.3, s * 0.35, s * 0.25, 0, 0, 7); ctx.fillStyle = 'rgba(255,255,255,.25)'; ctx.fill();
     }
   }
 
@@ -516,39 +571,66 @@ export class World {
     ctx.strokeStyle = '#3d2610'; ctx.lineWidth = 4; ctx.stroke();
   }
 
-  // garde-corps en bois debout d'une plateforme (tour de guet, balcon) : petits tronçons triés en profondeur
-  railItems(q, list) {
-    const poly = q.poly, n = poly.length;
+  // garde-corps en bois debout d'une plateforme (tour de guet, balcon) : petits tronçons en volume.
+  // Ils sont précalculés puis peints une fois dans deux petites toiles (moitié arrière, moitié avant) : un joueur
+  // sur la plateforme reste dessiné entre les deux, et chaque image ne fait plus que deux drawImage par tour.
+  railPieces(q) {
+    if (q._rails) return q._rails;
+    const poly = q.poly, n = poly.length, P = [];
     const veil = this.G.decoVeil || 'rgba(0,0,0,0)';
     const face = ['#7a5230', 'rgba(0,0,0,.15)', veil], top = ['#9a6a3c', veil], pface = ['#4a2f16', 'rgba(0,0,0,.2)', veil], ptop = ['#7a5230', veil];
+    const rail = (b) => P.push({ b, face, top, rim: 'rgba(40,20,5,.5)', y: b.y });
+    const post = (b) => P.push({ b, face: pface, top: ptop, rim: 'rgba(30,15,5,.6)', y: b.y + 0.5 });
     for (let k = 0; k < n; k++) {
       if (q.rampEdges.includes(k)) continue;
       const [ax, ay] = poly[k], [bx, by] = poly[(k + 1) % n];
       const L = Math.hypot(bx - ax, by - ay), m = Math.max(1, Math.round(L / 32));
-      for (let i = 0; i < m; i++) {
-        const b = this.box(ax + (bx - ax) * i / m, ay + (by - ay) * i / m, ax + (bx - ax) * (i + 1) / m, ay + (by - ay) * (i + 1) / m, 3, 18);
-        list.push({ y: b.y, f: () => this.drawBox(b, face, top, 'rgba(40,20,5,.5)') });
-      }
+      for (let i = 0; i < m; i++) rail(this.box(ax + (bx - ax) * i / m, ay + (by - ay) * i / m, ax + (bx - ax) * (i + 1) / m, ay + (by - ay) * (i + 1) / m, 3, 18));
     }
     for (let k = 0; k < n; k++) {
       if (q.rampEdges.includes(k) && q.rampEdges.includes((k + n - 1) % n)) continue;
       const [px, py] = poly[k];
-      const b = this.box(px, py - 5, px, py + 5, 5, 24);
-      list.push({ y: b.y + 0.5, f: () => this.drawBox(b, pface, ptop, 'rgba(30,15,5,.6)') });
+      post(this.box(px, py - 5, px, py + 5, 5, 24));
     }
-    // rampes de l'escalier, de chaque côté
-    if (q.ramp) {
+    if (q.ramp) { // rampes de l'escalier, de chaque côté
       const [a, , c, d, e] = q.ramp;
       for (const [p, r] of [[a, e], [c, d]]) {
         const L = Math.hypot(r[0] - p[0], r[1] - p[1]), m = Math.max(1, Math.round(L / 28));
-        for (let i = 0; i < m; i++) {
-          const b = this.box(p[0] + (r[0] - p[0]) * i / m, p[1] + (r[1] - p[1]) * i / m, p[0] + (r[0] - p[0]) * (i + 1) / m, p[1] + (r[1] - p[1]) * (i + 1) / m, 2.5, 18);
-          list.push({ y: b.y, f: () => this.drawBox(b, face, top, 'rgba(40,20,5,.5)') });
-        }
-        const pb = this.box(r[0], r[1] - 4, r[0], r[1] + 4, 4.5, 22);
-        list.push({ y: pb.y + 0.5, f: () => this.drawBox(pb, pface, ptop, 'rgba(30,15,5,.6)') });
+        for (let i = 0; i < m; i++) rail(this.box(p[0] + (r[0] - p[0]) * i / m, p[1] + (r[1] - p[1]) * i / m, p[0] + (r[0] - p[0]) * (i + 1) / m, p[1] + (r[1] - p[1]) * (i + 1) / m, 2.5, 18));
+        post(this.box(r[0], r[1] - 4, r[0], r[1] + 4, 4.5, 22));
       }
     }
+    P.sort((u, v) => u.y - v.y);
+    const cy = q.c[1], back = P.filter((p) => p.y < cy), front = P.filter((p) => p.y >= cy);
+    q._rails = [back, front].filter((g) => g.length).map((pieces) => ({ pieces, Y: pieces[pieces.length - 1].y }));
+    return q._rails;
+  }
+
+  drawRailGroup(g) {
+    const ctx = this.G.ctx, K = this.tk || 1;
+    if (!g.cv || g.k !== K) { // (re)peinture du groupe dans sa toile, dans le repère « debout » ancré en g.Y
+      const R = 2, Y = g.Y;
+      let x0 = 1e9, y0 = 1e9, x1 = -1e9, y1 = -1e9;
+      for (const p of g.pieces) for (const [x, y] of p.b.base) {
+        const yl = Y + (y - Y) * K;
+        x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, yl - p.b.hgt); y1 = Math.max(y1, yl);
+      }
+      x0 -= 4; y0 -= 4; x1 += 4; y1 += 4;
+      const cv = document.createElement('canvas');
+      cv.width = Math.ceil((x1 - x0) * R); cv.height = Math.ceil((y1 - y0) * R);
+      const c = cv.getContext('2d');
+      c.setTransform(R, 0, 0, R, -x0 * R, -y0 * R);
+      const savedCtx = this.G.ctx, savedY = this.ty0, savedRec = this.shdRec;
+      this.G.ctx = c; this.ty0 = Y; this.shdRec = null;
+      try { for (const p of g.pieces) this.drawBox(p.b, p.face, p.top, p.rim); } finally { this.G.ctx = savedCtx; this.ty0 = savedY; this.shdRec = savedRec; }
+      Object.assign(g, { cv, k: K, x0, y0, w: x1 - x0, h: y1 - y0 });
+    }
+    ctx.drawImage(g.cv, g.x0, g.y0, g.w, g.h);
+    if (this.shdRec) for (const p of g.pieces) this.shdRec.push([p.b.base, p.b.hgt]); // ombres portées
+  }
+
+  railItems(q, list) {
+    for (const g of this.railPieces(q)) list.push({ y: g.Y, f: () => this.drawRailGroup(g) });
   }
 
   // toit plat d'un bâtiment, vu depuis l'extérieur (cache l'intérieur) ; dessiné à la hauteur des murs

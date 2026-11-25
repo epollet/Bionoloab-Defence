@@ -185,7 +185,20 @@ h2 { margin: 0 0 8px; }
 .trow-h.mask { color: #8fa3ad; }
 
 /* ---------- choix de classe par catégorie ---------- */
-#classes { display: flex; flex-direction: column; gap: 10px; margin: 14px 0 8px; }
+#classes { display: block; margin: 14px 0 8px; overflow-x: auto; }
+.utree { position: relative; margin: 0 auto; }
+.utree .ulinks { position: absolute; left: 0; top: 0; pointer-events: none; overflow: visible; }
+.utree .ulinks path { fill: none; stroke: rgba(255,255,255,.3); stroke-width: 2.5; stroke-dasharray: 5 5; }
+.utree .ulinks path.on { stroke: #7dff8a; stroke-dasharray: none; }
+.utree .cls { position: absolute; box-sizing: border-box; padding: 4px; text-align: center; overflow: hidden; }
+.utree .cls img { height: 50px; margin: 0 auto 2px; }
+.utree .cls b { font-size: 14px; }
+.utree .cls small { font-size: 11px; line-height: 1.2; display: block; }
+.utree .cls.done { box-shadow: inset 0 0 0 1px rgba(125,255,138,.45); }
+.utree .lockimg span { font-size: 22px; }
+.utree .cls.locked img { height: 32px; }
+.utree .cls.locked b { font-size: 12px; line-height: 1.1; }
+.utree .cls.locked small { font-size: 10.5px; }
 .ccat { text-align: left; }
 .ccat-h { font-weight: 700; color: #9fe0ff; font-size: 13px; letter-spacing: 1px; margin: 0 0 4px 4px; text-transform: uppercase; }
 .ccat-row { display: flex; align-items: stretch; gap: 8px; }
@@ -338,3 +351,19 @@ h2 { margin: 0 0 8px; }
 .buff .btip b { color: #7dff8a; }
 .buff.bad .btip b { color: #ff8a8a; }
 .buff:hover .btip { display: block; }
+
+/* admin : joueurs connus (menu) */
+#admBtn { margin-top: 10px; background: rgba(255,179,71,.15); color: #ffcf8a; border: 1px solid rgba(255,179,71,.4); border-radius: 10px; padding: 6px 14px; cursor: pointer; font: 600 13px Fredoka, sans-serif; }
+#admPanel { margin-top: 10px; text-align: left; background: rgba(0,0,0,.25); border: 1px solid rgba(255,179,71,.3); border-radius: 12px; padding: 10px; max-height: 420px; overflow-y: auto; }
+.adm-h { color: #ffcf8a; font-weight: 700; font-size: 13px; margin-bottom: 8px; }
+.adm-row { display: flex; align-items: center; gap: 10px; padding: 6px 4px; border-top: 1px solid rgba(255,255,255,.07); flex-wrap: wrap; }
+.adm-name { width: 130px; display: flex; flex-direction: column; }
+.adm-name small { color: var(--muted); font-size: 11px; }
+.adm-cls { display: flex; gap: 3px; flex: 1; flex-wrap: wrap; }
+.adm-cls label { position: relative; width: 34px; height: 34px; border-radius: 8px; background: rgba(255,255,255,.04); border: 1px solid rgba(255,255,255,.12); cursor: pointer; display: flex; align-items: center; justify-content: center; }
+.adm-cls label img { height: 30px; filter: grayscale(1) brightness(.5); }
+.adm-cls label.on { background: rgba(125,255,138,.14); border-color: rgba(125,255,138,.6); }
+.adm-cls label.on img { filter: none; }
+.adm-cls label.l20::after { content: '20'; position: absolute; right: -3px; bottom: -4px; font: 700 9px Fredoka, sans-serif; color: #1a1a1a; background: #ffd34d; border-radius: 6px; padding: 0 3px; }
+.adm-cls input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
+.adm-reset { background: rgba(255,93,93,.15); color: #ff9a9a; border: 1px solid rgba(255,93,93,.4); border-radius: 8px; padding: 4px 10px; cursor: pointer; font: 600 12px Fredoka, sans-serif; }

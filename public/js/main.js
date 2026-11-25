@@ -87,22 +87,31 @@ const soldierColor = () => (Object.values(S.roster).some((r) => r.cls === 'manag
 const playerColor = (id) => PCOLORS[(Object.keys(S.roster).indexOf(String(id)) + 8) % 8];
 
 // ------------------------------------------------------------------ menu
-const CLASS_CATS = [
-  ['🛡️ Défenseur', ['tank', 'bioreactor']],
-  ['🎯 Dégâts à distance', ['gunner', 'pyro', 'alchemist']],
-  ['❄️ Contrôle', ['cryo', 'geneticist']],
-  ['✚ Soin', ['healer', 'pharma']],
-  ['🔧 Améliorations', ['engineer', 'radio']],
-  ['👔 Commandement', ['manager']],
+// arbre de déblocage (même règle que le serveur) : monter les personnages listés au niveau 20 débloque le suivant.
+// Un personnage peut en ouvrir deux, et certains en demandent deux. Comme dans l'arbre des talents, une case suivante
+// n'est montrée (masquée, « ??? ») que si l'un des personnages qui y mènent est déjà débloqué.
+const BASE_CLASSES = ['tank', 'gunner', 'healer'];
+const UNLOCK_TREE = [
+  [['tank'], 'bioreactor'],
+  [['gunner'], 'engineer'], [['gunner'], 'pyro'],
+  [['healer'], 'cryo'], [['healer'], 'pharma'],
+  [['engineer'], 'radio'],
+  [['pharma'], 'geneticist'],
+  [['pyro', 'cryo'], 'alchemist'],
+  [['tank', 'gunner', 'healer'], 'manager'], // le Gérant : les trois personnages de départ au niveau 20
 ];
-// déblocage : le niveau 20 d'un personnage débloque le suivant ; le Gérant demande deux personnages au niveau 20
-const BASE_CLASSES = ['tank', 'gunner', 'cryo', 'healer', 'engineer'];
-const UNLOCK_BY = { tank: 'bioreactor', gunner: 'pyro', pyro: 'alchemist', cryo: 'geneticist', healer: 'pharma', engineer: 'radio' };
-const UNLOCKED_FROM = Object.fromEntries(Object.entries(UNLOCK_BY).map(([a, b]) => [b, a]));
+const NEEDS = Object.fromEntries(UNLOCK_TREE.map(([ps, c]) => [c, ps]));
+// position dans l'arbre : [colonne, ligne]
+const TREE_POS = { tank: [0, 0], gunner: [0, 2.4], healer: [0, 4.9], bioreactor: [1, 0], engineer: [1, 1.6], pyro: [1, 3.05], cryo: [1, 4.25], pharma: [1, 5.7],
+  radio: [2, 1.6], alchemist: [2, 3.65], geneticist: [2, 5.7], manager: [-1, 2.45] }; // Gérant à gauche, au milieu de ses trois prérequis
+const TREE_W = 152, TREE_H = 96, TREE_GX = 54, TREE_RY = 100;
 function isUnlocked(k) { return (S.prog ? S.prog.unlocked : BASE_CLASSES).includes(k); }
+function reached(k) { return !!(S.prog && S.prog.l30.includes(k)); } // niveau 20 atteint avec ce personnage
+function treeVisible(k) { return isUnlocked(k) || (NEEDS[k] || []).some(isUnlocked); }
 function unlockHint(k) {
-  if (k === 'manager') return `Niveau 20 avec 2 personnages (${S.prog ? new Set(S.prog.l30).size : 0}/2)`;
-  return `Niveau 20 en ${CLASS_INFO[UNLOCKED_FROM[k]]?.name || '?'}`;
+  const ps = NEEDS[k] || [];
+  const names = ps.map((q) => (isUnlocked(q) ? CLASS_INFO[q].name : '???'));
+  return `Niveau 20 : ${names.join(' + ')}${ps.length > 1 ? ` (${ps.filter(reached).length}/${ps.length})` : ''}`;
 }
 let progTimer = 0;
 function askProg() { // personnages débloqués pour le pseudo saisi (mémorisés côté serveur)
@@ -111,44 +120,76 @@ function askProg() { // personnages débloqués pour le pseudo saisi (mémorisé
 }
 function buildMenu() {
   const box = $('classes');
-  box.innerHTML = '';
   if (!CLASS_INFO[S.selCls]) S.selCls = 'gunner';
-  for (const [cat, list] of CLASS_CATS) {
-    const sec = document.createElement('div');
-    sec.className = 'ccat';
-    sec.innerHTML = `<div class="ccat-h">${cat}</div><div class="ccat-row"></div>`;
-    const row = sec.querySelector('.ccat-row');
-    list.forEach((k, i) => {
-      if (!isUnlocked(k) && UNLOCKED_FROM[k] && !isUnlocked(UNLOCKED_FROM[k])) { // suite cachée : juste un petit pointillé
-        const ln = document.createElement('div');
-        ln.className = 'ulink stub';
-        row.appendChild(ln);
-        return;
-      }
-      if (i > 0 && UNLOCKED_FROM[k] === list[i - 1]) { // pointillé : la case précédente débloque celle-ci
-        const ln = document.createElement('div');
-        ln.className = 'ulink' + (isUnlocked(k) ? ' on' : '');
-        ln.title = `${CLASS_INFO[list[i - 1]].name} niveau 20 → ${CLASS_INFO[k].name}`;
-        row.appendChild(ln);
-      }
-      const d = document.createElement('div');
-      const taken = k === 'manager' && (S.menuPlayers || []).some((q) => q.cls === 'manager');
-      const locked = !isUnlocked(k);
-      if ((taken || locked) && S.selCls === k) S.selCls = 'gunner';
-      d.className = 'cls' + (k === S.selCls ? ' sel' : '') + (taken ? ' taken' : '') + (locked ? ' locked' : '');
-      d.innerHTML = locked
-        ? `<div class="lockimg"><img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><span>?</span></div><b>???</b><small>🔒 ${unlockHint(k)}</small>`
-        : `<img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><b>${CLASS_INFO[k].name}</b><small>${taken ? 'Déjà pris' : CLASS_INFO[k].role}</small>`;
-      d.onclick = () => { if (taken || locked) return; S.selCls = k; buildMenu(); };
-      row.appendChild(d);
-    });
-    box.appendChild(sec);
+  const ks = Object.keys(TREE_POS).filter(treeVisible);
+  // places prises en compte : cases visibles + prérequis des cases visibles (d'où partent leurs flèches, même cachés)
+  const span = ks.concat(...ks.map((k) => NEEDS[k] || []));
+  const c0 = Math.min(...span.map((k) => TREE_POS[k][0]));
+  const px = (k) => (TREE_POS[k][0] - c0) * (TREE_W + TREE_GX), py = (k) => TREE_POS[k][1] * TREE_RY;
+  const W = Math.max(...span.map(px)) + TREE_W, H = Math.max(...span.map(py)) + TREE_H;
+  // flèches : vers chaque case visible, depuis tous ses prérequis. Une case qui en demande plusieurs montre donc
+  // une flèche venant de chacun, même d'un personnage encore masqué ou caché (on voit la flèche, pas la classe).
+  // Un personnage non débloqué ne mène jamais seul à une case visible : ce qu'il ouvre seul reste invisible.
+  let paths = '';
+  for (const [ps, c] of UNLOCK_TREE) {
+    if (!ks.includes(c)) continue;
+    for (const q of ps) {
+      const on = reached(q), qi = ps.indexOf(q), dy = ps.length > 1 ? (qi - (ps.length - 1) / 2) * 24 : 0;
+      const y0 = py(q) + TREE_H / 2, y1 = py(c) + TREE_H / 2 + dy;
+      // case à gauche (Gérant) : la flèche part du bord gauche ; sinon, du bord droit
+      const d = TREE_POS[c][0] < TREE_POS[q][0]
+        ? `M${px(q)},${y0} H${px(q) - TREE_GX / 2 + 4} V${y1} H${px(c) + TREE_W + 6}`
+        : `M${px(q) + TREE_W},${y0} H${px(q) + TREE_W + TREE_GX / 2 - 4} V${y1} H${px(c) - 6}`;
+      paths += `<path class="${on ? 'on' : ''}" d="${d}" marker-end="url(#${on ? 'uarrOn' : 'uarr'})"/>`;
+    }
+  }
+  let html = `<svg class="ulinks" width="${W}" height="${H}"><defs>
+    <marker id="uarr" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:rgba(255,255,255,.4);stroke:none"/></marker>
+    <marker id="uarrOn" viewBox="0 0 10 10" refX="6" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M0,0 L10,5 L0,10 z" style="fill:#7dff8a;stroke:none"/></marker>
+  </defs>${paths}</svg>`;
+  for (const k of ks) {
+    const taken = k === 'manager' && (S.menuPlayers || []).some((q) => q.cls === 'manager');
+    const locked = !isUnlocked(k);
+    if ((taken || locked) && S.selCls === k) S.selCls = 'gunner';
+    const cls = 'cls' + (k === S.selCls ? ' sel' : '') + (taken ? ' taken' : '') + (locked ? ' locked' : '') + (!locked && reached(k) ? ' done' : '');
+    const inner = locked
+      ? `<div class="lockimg"><img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><span>?</span></div><b>???</b><small>🔒 ${unlockHint(k)}</small>`
+      : `<img src="assets/img/class_${k}.png" alt="" onerror="this.style.visibility='hidden'"><b>${CLASS_INFO[k].name}</b><small>${taken ? 'Déjà pris' : CLASS_INFO[k].role}${reached(k) ? ' · ✔ niv. 20' : ''}</small>`;
+    html += `<div class="${cls}" data-k="${k}" style="left:${px(k)}px;top:${py(k)}px;width:${TREE_W}px;height:${TREE_H}px">${inner}</div>`;
+  }
+  box.innerHTML = `<div class="utree" style="width:${W}px;height:${H}px">${html}</div>`;
+  for (const d of box.querySelectorAll('.cls')) {
+    const k = d.dataset.k;
+    d.onclick = () => { if (d.classList.contains('taken') || d.classList.contains('locked')) return; S.selCls = k; buildMenu(); };
   }
   $('classDesc').textContent = CLASS_INFO[S.selCls].desc;
   { const n = S.prog ? S.prog.unlocked.length : BASE_CLASSES.length, tot = Object.keys(CLASS_INFO).length;
-    $('progInfo').textContent = n < tot ? `${n} / ${tot} personnages débloqués pour ce pseudo · atteignez le niveau 20 pour en débloquer d'autres` : 'Tous les personnages sont débloqués pour ce pseudo'; }
+    $('progInfo').textContent = n < tot ? `${n} / ${tot} personnages débloqués pour ce pseudo · montez un personnage au niveau 20 pour ouvrir la suite de l'arbre` : 'Tous les personnages sont débloqués pour ce pseudo'; }
   renderMenuTeam();
 }
+// ---- admin (PC du serveur) : joueurs connus, personnages accordés ou retirés, oubli d'un pseudo
+function renderAdmin() {
+  const box = $('admPanel'), list = S.admPlayers || [];
+  const order = Object.keys(TREE_POS).filter((k) => CLASS_INFO[k]);
+  const ago = (t) => { if (!t) return 'date inconnue'; const d = Date.now() / 1000 - t; return d < 3600 ? `il y a ${Math.max(1, Math.round(d / 60))} min` : d < 86400 ? `il y a ${Math.round(d / 3600)} h` : `il y a ${Math.round(d / 86400)} j`; };
+  box.innerHTML = `<div class="adm-h">Joueurs connus (${list.length}) · cochez les personnages auxquels chacun a droit</div>` + (list.length ? list.map((r) => `
+    <div class="adm-row" data-key="${esc(r.key)}">
+      <div class="adm-name"><b>${esc(r.name)}</b><small>${ago(r.seen)} · ${r.unlocked.length} / ${order.length}</small></div>
+      <div class="adm-cls">${order.map((k) => `<label title="${CLASS_INFO[k].name}${r.l30.includes(k) ? ' · niveau 20 atteint' : ''}" class="${r.unlocked.includes(k) ? 'on' : ''}${r.l30.includes(k) ? ' l20' : ''}"><input type="checkbox" data-cls="${k}" ${r.unlocked.includes(k) ? 'checked' : ''}><img src="assets/img/class_${k}.png" alt="${CLASS_INFO[k].name}"></label>`).join('')}</div>
+      <button class="adm-reset" data-reset="1">Réinitialiser</button>
+    </div>`).join('') : '<div class="empty">Aucun pseudo mémorisé.</div>');
+}
+$('admBtn').onclick = () => { const p = $('admPanel'); p.classList.toggle('hidden'); if (!p.classList.contains('hidden')) send({ t: 'adm_list' }); };
+$('admPanel').addEventListener('change', (e) => {
+  const c = e.target.dataset && e.target.dataset.cls, row = e.target.closest('.adm-row');
+  if (c && row) send({ t: 'adm_cls', key: row.dataset.key, cls: c });
+});
+$('admPanel').addEventListener('click', (e) => {
+  const b = e.target.closest('[data-reset]'), row = e.target.closest('.adm-row');
+  if (!b || !row) return;
+  const name = row.querySelector('b').textContent;
+  if (confirm(`Réinitialiser « ${name} » ? Sa progression (personnages débloqués, niveaux 20) est supprimée. Le pseudo reste utilisable.`)) send({ t: 'adm_reset', key: row.dataset.key });
+});
 // joueurs déjà dans l'équipe, visibles pendant le choix de classe
 function renderMenuTeam() {
   const ps = (S.menuPlayers || []).filter((p) => p.id !== S.you);
@@ -253,9 +294,12 @@ function send(o) { if (S.ws && S.ws.readyState === 1) S.ws.send(JSON.stringify(o
 
 function onMsg(m) {
   switch (m.t) {
+    case 'adm_players': S.admPlayers = m.players; renderAdmin(); break;
+    case 'prog_changed': if (!S.you) askProg(); break;
     case 'hello':
       if (S.you) backToMenu(); // personnage repris depuis un autre onglet
       S.menuPlayers = m.players; S.menuPhase = m.phase; buildMenu(); askProg();
+      S.menuAdmin = !!m.admin; $('admBtn').classList.toggle('hidden', !S.menuAdmin);
       { // reprise automatique du personnage après un rafraîchissement / une coupure
         let tok = null; try { tok = localStorage.getItem('bd_token'); } catch (err) { }
         if (tok && !S.resumeTried && !new URLSearchParams(location.search).get('auto')) { S.resumeTried = true; send({ t: 'resume', token: tok }); }
@@ -265,7 +309,7 @@ function onMsg(m) {
     case 'init':
       S.you = m.you; S.admin = !!m.admin; S.map = m.map;
       try { if (m.token) localStorage.setItem('bd_token', m.token); } catch (err) { } S.classes = m.classes; S.kinds = m.kinds; S.shopItems = m.shop; S.unitDefs = m.units || [];
-      S.snaps = []; S.projs.clear(); S.lobs = []; S.fx = []; S.decals = []; S.pred = null;
+      S.snaps = []; S.projs.clear(); S.lobs = []; S.fx = []; S.decals = []; S.pred = null; S.lFull = null;
       prepareMap();
       $('menu').classList.add('hidden');
       $('end').classList.add('hidden');
@@ -320,8 +364,17 @@ function onSnap(s) {
   s.recv = performance.now();
   if (NET.lastSnapT) { const d = s.recv - NET.lastSnapT; NET.snapDt = NET.snapDt * 0.9 + d * 0.1; NET.maxWin.push(d); }
   NET.lastSnapT = s.recv;
+  // larves : instantané complet ("l"), ou seulement les nouvelles / modifiées ("ld"), les déplacements ("lv" : id, dx, dy) et les disparues ("lr")
+  if (s.ld) {
+    const m = new Map(S.lFull || []);
+    for (const id of s.lr || []) m.delete(id);
+    for (const a of s.ld) m.set(a[0], a);
+    const lm = s.lv || [];
+    for (let i = 0; i < lm.length; i += 3) { const o = m.get(lm[i]); if (o) m.set(lm[i], [o[0], o[1], o[2] + lm[i + 1], o[3] + lm[i + 2], o[4], o[5], o[6]]); }
+    s.l = [...m.values()]; S.lFull = m;
+  } else S.lFull = new Map(s.l.map((a) => [a[0], a]));
   s.pm = new Map(s.p.map((a) => [a[0], a]));
-  s.lm = new Map(s.l.map((a) => [a[0], a]));
+  s.lm = S.lFull;
   s.tm = new Map(s.tu.map((a) => [a[0], a]));
   S.snaps.push(s);
   while (S.snaps.length > 30) S.snaps.shift();
@@ -922,10 +975,13 @@ function drawUnit(u, x, y, now) {
   A.lx = x; A.ly = y; A.ph = (A.ph || 0) + Math.hypot(dx, dy);
   const moving = Math.hypot(dx, dy) > 0.3;
   const H = 92 * CS();
-  const sel = S.rts && S.rts.sel.has(uid), mine = uown === S.you || (uown === null && S.roster[S.you]?.cls === 'manager');
+  const sel = S.rts && S.rts.sel.has(uid), mine = uown === S.you;
   ctx.strokeStyle = sel ? '#7dff8a' : mine ? 'rgba(125,255,138,.45)' : 'rgba(200,220,255,.35)'; ctx.lineWidth = sel ? 3 : 2;
   ctx.beginPath(); ctx.ellipse(x, y, H * 0.32, H * 0.12, 0, 0, 7); ctx.stroke();
   radioRing(u[8], x, y, H * 0.42, H * 0.16, now);
+  if (u[8] & 4) { ctx.strokeStyle = `rgba(160,220,255,${0.55 + Math.sin(now / 200) * 0.15})`; ctx.lineWidth = 2.5; ctx.beginPath(); ctx.ellipse(x, y - H * 0.45, H * 0.38, H * 0.55, 0, 0, 7); ctx.stroke(); ctx.fillStyle = 'rgba(160,220,255,.12)'; ctx.fill(); } // bulle / cri de ralliement
+  { const pc = [[8, '255,90,60'], [16, '255,220,80'], [32, '120,170,255']].filter(([bit]) => u[8] & bit); // produits du Pharmacologue
+    pc.forEach(([, c], i) => { ctx.fillStyle = `rgb(${c})`; ctx.beginPath(); ctx.arc(x - (pc.length - 1) * 5 + i * 10, y - H - 22, 3.5, 0, 7); ctx.fill(); }); }
   let spr = UNIT_SPR[ut], filt;
   if (!IMG[spr]) { [spr, filt] = UNIT_FALLBACK[ut]; }
   const im = IMG[spr];
@@ -945,7 +1001,7 @@ function rtsPan(now) {
   R.cam.y = Math.max(0, Math.min(S.map.h, R.cam.y + vy * sp * dt));
 }
 // soldats commandables : ceux produits par le gérant + la garnison des tours de guet (sans propriétaire)
-function myUnits() { return (S.lastSnap?.un || []).filter((u) => u[6] === S.you || u[6] === null); }
+function myUnits() { return (S.lastSnap?.un || []).filter((u) => u[6] === S.you); } // les gardes des tours (sans propriétaire) sont autonomes
 let RTS_VIEWERS = null;
 function rtsStaticViewers(m) {
   if (RTS_VIEWERS) return RTS_VIEWERS;
@@ -974,7 +1030,7 @@ function rtsMouseDown(e) {
   if (e.button === 2) {
     const wm = screenToWorld(e.clientX, e.clientY);
     const ids = [...S.rts.sel];
-    if (ids.length) send({ t: 'rts_order', ids, x: wm.x, y: wm.y, mode: e.shiftKey ? 'move' : 'amove' });
+    if (ids.length) send({ t: 'rts_order', ids, x: wm.x, y: wm.y, mode: e.shiftKey ? 'amove' : 'move' }); // clic droit : aller d'abord au point (en tirant sur ce qui est à portée) ; Maj : attaque-déplacement
     else { send({ t: 'rts_rally', x: wm.x, y: wm.y }); announce('Point de ralliement défini', '#7dff8a'); }
   }
 }
@@ -1046,7 +1102,7 @@ function renderRts() {
       return `<button data-u="${d.id}" ${lock || cr < cost ? 'disabled' : ''} title="${esc(d.name)}"><span class="k">⇧${i + 1}</span><img src="assets/img/${d.icon}.png" onerror="this.style.visibility='hidden'"><b>${esc(d.name)}</b><small>${lock || `${cost} 🧪 · ${Math.round(d.time * sm)} s`}</small></button>`;
     }).join('')}${armBtn}</div>
     <div class="rts-queue">${q.length ? `Production : <b>${esc(cur.name)}</b> <span class="bar"><i style="width:${prog * 100}%"></i></span> ${q.length > 1 ? '+' + (q.length - 1) + ' en file' : ''}` : 'Aucune production en cours'}</div>
-    <div class="rts-help">Clic gauche / cadre : sélection · Clic droit : ordre (Maj : déplacement sans combattre) · sans sélection : point de ralliement · T : tenir · Espace : tout sélectionner · Ctrl+chiffre : créer un groupe, chiffre : le sélectionner (2× : y aller) · Maj+1-5 : produire · H : base · ZQSD / bords : caméra · E : se lever</div>`;
+    <div class="rts-help">Clic gauche / cadre : sélection · Clic droit : y aller d'abord, puis combattre (Maj : attaque-déplacement, ils poursuivent les larves en route) · sans sélection : point de ralliement · T : tenir · Espace : tout sélectionner · Ctrl+chiffre : créer un groupe, chiffre : le sélectionner (2× : y aller) · Maj+1-5 : produire · H : base · ZQSD / bords : caméra · E : se lever</div>`;
   if (html !== S.rtsHtml) { S.rtsHtml = html; $('rts').innerHTML = html; }
 }
 $('rts').addEventListener('pointerdown', (e) => {
@@ -1599,7 +1655,7 @@ function render(now) {
         const l = Math.hypot(mvx, mvy), dt = Math.min(0.05, (now - (S.lastFrame || now)) / 1000);
         S.pred.x = Math.max(20, Math.min(m.w - 20, S.pred.x + mvx / l * S.pred.spd * dt));
         S.pred.y = Math.max(20, Math.min(m.h - 20, S.pred.y + mvy / l * S.pred.spd * dt));
-        if (!(S.me && S.me.ch && S.me.ch.fly)) [S.pred.x, S.pred.y] = W.push(S.pred.x, S.pred.y, 17);
+        if (!(S.me && S.me.ch && S.me.ch.fly)) [S.pred.x, S.pred.y] = W.push(S.pred.x, S.pred.y, 17, !!(meB[8] & 16));
       }
     }
     if (S.rts) { S.cam.x = S.rts.cam.x; S.cam.y = S.rts.cam.y; } else { S.cam.x = S.pred.x; S.cam.y = S.pred.y - 20; }
@@ -1619,7 +1675,8 @@ function render(now) {
     if (p[0] === S.you && S.pred) { vx = S.pred.x; vy = S.pred.y; const wm = screenToWorld(S.mouse.x, S.mouse.y); aim = Math.atan2(wm.y - vy, wm.x - vx); }
     viewers.push({ id: p[0], x: vx, y: vy, aim, cone: p[6] === 0, high: !!(p[8] & 16), mul: p[0] === S.you ? sightMul() : 1 });
   }
-  for (const u of b.un || []) viewers.push({ id: 'u' + u[0], x: u[2], y: u[3], aim: 0, cone: false, high: !!u[7], rad: u[7] ? 620 : 420 });
+  // soldats et gardes : en hauteur (tour de guet, falaise), ils voient plus loin et par-dessus les murs, et le Gérant aussi
+  for (const u of b.un || []) { const hi = !!(u[7] || u[9]); viewers.push({ id: 'u' + u[0], x: u[2], y: u[3], aim: 0, cone: false, high: hi, rad: hi ? 620 : 420 }); }
   // vue stratégique du gérant : on voit aussi autour de toutes nos installations (labo, boutique, murailles, portes, tours de guet)
   if (S.rts) for (const v of rtsStaticViewers(m)) viewers.push(v);
   S.fog.visionMul = teamVision();
@@ -1762,6 +1819,20 @@ function render(now) {
       }
     }
   }
+  // passerelle entre les deux falaises du couloir : les larves passent dessous, les joueurs montés par une falaise dessus
+  const ov = m.overpass, ovY = ov ? Math.max(ov.poly[2][1], ov.poly[3][1]) : 0;
+  if (ov && inView(ov.x, ovY, 400)) {
+    list.push({ y: ovY, ground: true, f: () => W.drawOverpass(ov) });
+    const [a_, b_, c_, d_] = ov.poly, rf = ['#6f6a62', 'rgba(0,0,0,.18)', DECO_VEIL], rt = ['#9a9386', DECO_VEIL];
+    for (const [p0, p1] of [[a_, d_], [b_, c_]]) { // garde-corps de pierre, en petits tronçons
+      const n = Math.max(2, Math.round(Math.abs(p1[1] - p0[1]) / 40));
+      for (let i = 0; i < n; i++) {
+        const bx_ = W.box(p0[0], p0[1] + (p1[1] - p0[1]) * i / n, p0[0], p0[1] + (p1[1] - p0[1]) * (i + 1) / n, 5, 16);
+        list.push({ y: Math.min(bx_.y, ovY - 0.5), f: () => W.drawBox(bx_, rf, rt, 'rgba(30,25,20,.6)') });
+      }
+    }
+  }
+  const onOverpass = (x, y) => ov && x > ov.poly[0][0] && x < ov.poly[1][0] && y > Math.min(ov.poly[0][1], ov.poly[1][1]) - 4 && y < ovY + 4;
   W.collect(list, view, b, now, localInside);
   // tours zebrafish
   m.towers.forEach(([x, y], i) => {
@@ -1867,14 +1938,14 @@ function render(now) {
     let aim = lerpAng(pa[5], p[5], t);
     if (p[0] === S.you) { const wm = screenToWorld(S.mouse.x, S.mouse.y); aim = Math.atan2(wm.y - y, wm.x - x); }
     if (!(p[8] & 16)) shadowBlob(x, y, 34, 90 * CS());
-    list.push({ y, f: () => drawPlayer(p, r, x, y, aim, now) });
+    list.push({ y: (p[8] & 16) && onOverpass(x, y) ? ovY + 1 : y, by: y, f: () => drawPlayer(p, r, x, y, aim, now) }); // sur la passerelle : dessiné par-dessus
     pdraw.push([p, r, x, y, aim]);
   }
   mark('collecte');
   if (QUAL !== 'basse') drawShadows(shx, shy); else SHD.blobs.length = 0;
   list.sort((u, v) => u.y - v.y);
   W.shdRec = QUAL !== 'basse' ? SHD.boxes : null;
-  for (const o of list) upright(o.by ?? o.y, o.f);
+  for (const o of list) { if (o.ground) o.f(); else upright(o.by ?? o.y, o.f); }
   W.shdRec = null; SHD.prevBoxes = SHD.boxes; SHD.boxes = [];
   mark('objets');
   drawThrowMarker(now);

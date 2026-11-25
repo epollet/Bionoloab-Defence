@@ -5,7 +5,7 @@ Puis chaque joueur ouvre http://<ip-du-pc>:8080 dans son navigateur.
 Aucune dépendance : HTTP + WebSocket implémentés avec la bibliothèque standard.
 Le serveur fait autorité : toute la simulation tourne ici, les clients affichent.
 """
-import asyncio, base64, hashlib, heapq, json, math, mimetypes, os, random, secrets, socket, struct, sys, time
+import asyncio, base64, hashlib, heapq, json, math, mimetypes, os, random, secrets, socket, struct, sys, time, zlib
 
 ROOT = os.path.dirname(os.path.abspath(__file__))
 PUBLIC = os.path.join(ROOT, "public")
@@ -128,6 +128,7 @@ UNIT_TYPES = {
 }
 UNIT_ORDER = ["lab", "rifle", "heavy", "cryo", "medic"]   # ordre des boutons de production (Maj+1..5)
 UNIT_UPG = {"cryo": "a2p", "medic": "a3p"}
+MANAGER_UNIT_STATS = ("vit", "pow", "spd", "aspd")  # talents de statistique du Gérant : ils renforcent tous ses soldats
 # centre d'armement : construit par le gérant entre les deux murailles ; niveau 1 = défenseurs du labo, niveau 2 = gardes blindés
 ARMORY_COST = [100, 240]
 ARMORY_TIME = [20, 30]
@@ -163,8 +164,9 @@ UNIT_TYPES["guard"] = {"name": "Garde", "hp": 180, "dmg": 11, "range": GUARD_RAN
                        "cost": 0, "time": 0, "unlock": "-", "icon": "icon_rifle"}
 UNIT_KINDS = ["rifle", "heavy", "cryo", "medic", "guard", "lab"]  # index envoyés au client (ordre stable)
 GUARD_RESPAWN = 90
+GUARD_POWER, GUARD_RATE = 2.0, 3.0  # gardes des tours (non contrôlables) : dégâts x2, cadence de tir x3
 INITIAL_LARVAE = 80
-SPAWN_GAP_START = 140  # points de route (~40 u. chacun) entre le mur extérieur et les larves au début
+SPAWN_GAP_START = 70  # points de route (~40 u. chacun) entre le mur extérieur et les larves au début
 SPAWN_GRACE = 120      # durée (s) pendant laquelle les larves n'apparaissent que loin
 SPAWN_AHEAD = 40       # points de route (~1600 u.) entre le joueur le plus avancé et les larves qui surgissent
 SPAWN_SAFE = 1400      # distance minimale entre une larve qui surgit et un joueur
@@ -203,6 +205,12 @@ DEF_RANGE = {"turret": 560, "aa": 760, "mortar": 1350}  # défenses automatiques
 GATE_NAMES = ["Nord", "Centre", "Sud", "extérieure"]
 RIDGE_GAP = 150   # demi-largeur de la brèche
 RIDGE_HALF = 30
+# arrivée à la porte extérieure : la route longe une falaise (au nord) qui porte le mur extérieur et des tours de guet,
+# face à une arête rocheuse (au sud) : un couloir où les larves passent sous le tir des gardes
+CORR_L = 1500      # longueur du couloir rectiligne devant la porte extérieure
+CLIFF_EDGE = 190   # distance entre l'axe de la route et le rebord de chaque falaise
+CLIFF_TOWERS = 3   # tours de guet (avec garde) sur la falaise nord (2 sur la falaise sud)
+OVERPASS_HW = 55   # demi-largeur de la passerelle qui relie les deux falaises au-dessus du chemin
 # rayon de collision (avant échelle) des éléments de décor qui bloquent le passage
 RIVER_HALF = 50   # demi-largeur d'un cours d'eau
 BRIDGE_W = 70     # demi-largeur d'un pont (garde-corps compris)
@@ -425,6 +433,10 @@ def talent_tree(cls):
                   "req": f"a{i+1}", "icon": ICONS[cls][i]})
     pid, pname, pdesc = CLASS_TALENTS[cls][3]
     common = {c["id"]: dict(c) for c in COMMON_TALENTS}
+    if cls == "manager":  # ses statistiques renforcent ses soldats, pas lui
+        for k_, d_ in (("vit", "+12 % PV de tous vos soldats par rang"), ("pow", "+8 % dégâts et soins de tous vos soldats par rang"),
+                       ("spd", "+5 % vitesse de déplacement de tous vos soldats par rang"), ("aspd", "+10 % cadence de tir de tous vos soldats par rang")):
+            common[k_]["desc"] = d_
     common["pow"]["sec"] = "pow"
     t.append(common["pow"])
     t.append({"id": pid, "name": pname, "max": 3, "desc": pdesc, "req": "pow", "reqr": 2})
@@ -497,6 +509,21 @@ def larva_weights(L):
 
 
 MAX_LVL = 50
+# Début de partie : les personnages sont faibles (60 % des dégâts et 75 % des PV au niveau 1) et rattrapent
+# ce retard au niveau 6. Les 5 premiers niveaux se jouent à l'abri des murailles, avec les tours et les gardes.
+EARLY_LVL = 6
+# Puis chaque rôle progresse à sa façon à chaque niveau (jusqu'au niveau 30) :
+# dégâts : +1 % de dégâts et +1 % de cadence ; défenseurs : +1,5 % de PV et +0,4 % de réduction de dégâts ;
+# soutiens : 1 point de talent de plus aux niveaux 2, 3 et 4 (leurs compétences arrivent plus tôt).
+ROLE = {"gunner": "dps", "pyro": "dps", "alchemist": "dps", "cryo": "dps", "geneticist": "dps",
+        "tank": "tank", "bioreactor": "tank",
+        "healer": "sup", "pharma": "sup", "engineer": "sup", "radio": "sup", "manager": "sup"}
+SUPPORT_BONUS_LVLS = (2, 3, 4)
+
+
+def early_mul(lvl, lo):
+    """multiplicateur de début de partie : lo au niveau 1, 1 à partir du niveau EARLY_LVL"""
+    return min(1.0, lo + (1 - lo) * (lvl - 1) / (EARLY_LVL - 1))
 LVL_TIER = 30  # palier : ouvre les évolutions de sorts
 UNLOCK_LVL = 20  # débloque le personnage suivant
 
@@ -512,9 +539,20 @@ XP_MUL = 1.25  # expérience gagnée sur chaque ennemi
 
 
 # ---------------------------------------------------------------- personnages débloqués (mémorisés par pseudo)
-BASE_CLASSES = ["tank", "gunner", "cryo", "healer", "engineer"]
-UNLOCK_BY = {"tank": "bioreactor", "gunner": "pyro", "pyro": "alchemist", "cryo": "geneticist", "healer": "pharma", "engineer": "radio"}
-MANAGER_NEEDS = 2  # niveaux 30 sur autant de personnages différents
+BASE_CLASSES = ["tank", "gunner", "healer"]
+# arbre de déblocage : (personnages à monter au niveau 20, personnage débloqué). Un personnage peut en ouvrir deux,
+# et certains en demandent deux.
+UNLOCK_TREE = [
+    (("tank",), "bioreactor"),
+    (("gunner",), "engineer"), (("gunner",), "pyro"),
+    (("healer",), "cryo"), (("healer",), "pharma"),
+    (("engineer",), "radio"),
+    (("pharma",), "geneticist"),
+    (("pyro", "cryo"), "alchemist"),
+    (("tank", "gunner", "healer"), "manager"),  # le Gérant : les trois personnages de départ au niveau 20
+]
+OLD_BASE = ["tank", "gunner", "cryo", "healer", "engineer"]  # avant l'arbre : ces personnages restent acquis
+OLD_UNLOCK_BY = {"tank": "bioreactor", "gunner": "pyro", "pyro": "alchemist", "cryo": "geneticist", "healer": "pharma", "engineer": "radio"}
 PROGRESS_FILE = os.environ.get("BD_PROGRESS") or os.path.join(ROOT, "data", "progress.json")  # BD_PROGRESS : fichier de test
 
 
@@ -542,15 +580,33 @@ def prog_key(name):
 
 
 def progress_of(name):
-    rec = PROGRESS.get(prog_key(name), {})
+    key = prog_key(name)
+    rec = PROGRESS.get(key, {})
     l30 = [c for c in rec.get("l30", []) if c in CLASSES]
+    if rec and "keep" not in rec:  # pseudo créé avant l'arbre : on garde ce qui était déjà débloqué
+        old = list(OLD_BASE) + [OLD_UNLOCK_BY[c] for c in l30 if c in OLD_UNLOCK_BY] + (["manager"] if len(set(l30)) >= 2 else [])
+        rec["keep"] = sorted(set(old))
+        save_progress()
     if rec.get("all"):
         unl = list(CLASSES)
     else:
-        unl = list(BASE_CLASSES) + [UNLOCK_BY[c] for c in l30 if c in UNLOCK_BY]
-        if len(set(l30)) >= MANAGER_NEEDS:
-            unl.append("manager")
-    return {"unlocked": sorted(set(unl)), "l30": l30}
+        unl = set(BASE_CLASSES) | set(rec.get("keep", []))
+        done = set(l30)
+        unl |= {child for parents, child in UNLOCK_TREE if all(q in done for q in parents)}
+        unl = list(unl)
+    # réglages de l'admin : personnages accordés ou retirés à la main (appliqués en dernier)
+    unl = (set(unl) | set(rec.get("grant", []))) - set(rec.get("deny", []))
+    return {"unlocked": sorted(c for c in unl if c in CLASSES), "l30": l30}
+
+
+def known_players():
+    """admin : tous les pseudos mémorisés, avec leurs personnages"""
+    out = []
+    for key, rec in PROGRESS.items():
+        pr = progress_of(rec.get("name", key))
+        out.append({"key": key, "name": rec.get("name", key), "unlocked": pr["unlocked"], "l30": pr["l30"], "seen": rec.get("seen", 0)})
+    out.sort(key=lambda r: -r["seen"])
+    return out
 
 
 def prog_msg(name):
@@ -606,9 +662,14 @@ def gen_map(seed):
     merge = (MERGE_X, cy + rnd.uniform(-200, 200))
     # tronc : de la jonction jusqu'au rivage
     # serpentin : plat au niveau du mur extérieur, puis alterne nord / sud jusqu'à la mer
-    ctrl = [merge, (OUTER_X - 450, merge[1] + rnd.uniform(-60, 60)), (OUTER_X + 500, merge[1] + rnd.uniform(-90, 90))]
+    y_corr = merge[1] + rnd.uniform(-60, 60)
+    # couloir devant la porte extérieure : le chemin serpente entre deux falaises (droit juste devant la porte)
+    camp, csg = rnd.uniform(60, 100), rnd.choice((-1, 1))
+    ctrl = [merge, (OUTER_X - 450, y_corr), (OUTER_X + 80, y_corr)]
+    for k_, fx_ in enumerate((0.36, 0.68, 1.0)):
+        ctrl.append((OUTER_X + CORR_L * fx_, y_corr + csg * camp * (1 if k_ % 2 == 0 else -1) * rnd.uniform(0.75, 1.0)))
     peaks = []
-    x = OUTER_X + 500
+    x = OUTER_X + CORR_L
     north = rnd.random() < 0.5
     while x < SHORE_X - 1300:
         x += rnd.uniform(1350, 1850)
@@ -655,16 +716,69 @@ def gen_map(seed):
     # mur extérieur : barre la carte plus loin vers la mer, une grande porte sur le chemin
     oi = next(i for i, q in enumerate(trunk) if q[0] >= OUTER_X)
     og = trunk[oi]
-    octrl = [(OUTER_X + rnd.uniform(-60, 60), -80)]
-    octrl.append(((octrl[0][0] + og[0]) / 2 + rnd.uniform(-90, 90), (octrl[0][1] + og[1]) / 2))
-    octrl.append(og)
-    oend = (OUTER_X + rnd.uniform(-60, 60), H + 80)
-    octrl.append(((og[0] + oend[0]) / 2 + rnd.uniform(-90, 90), (og[1] + oend[1]) / 2))
-    octrl.append(oend)
-    outer = catmull(octrl, 36)
+
+    def trunk_y_at(x_):
+        return min(trunk, key=lambda q: abs(q[0] - x_))[1]
+    # couloir : falaise au nord et au sud (plateaux jusqu'aux bords de la carte, escalier côté labo), reliées par une
+    # passerelle qui enjambe le chemin vers l'avant ; le mur extérieur court sur leurs rebords
+    cph = rnd.uniform(0, 6.28)
+    PX0, PX1 = OUTER_X + 60, OUTER_X + CORR_L - 150
+    XB = round(PX1 - 260)  # passerelle
+    HW = OVERPASS_HW
+
+    def rim_n(x_):  # rebord de la falaise nord (légèrement irrégulier)
+        return round(trunk_y_at(x_) - CLIFF_EDGE + 14 * math.sin(x_ * 0.011 + cph) + 7 * math.sin(x_ * 0.029 + cph * 2))
+
+    def rim_s(x_):
+        return round(trunk_y_at(x_) + CLIFF_EDGE + 14 * math.sin(x_ * 0.012 + cph * 3) + 7 * math.sin(x_ * 0.031 + cph))
+    xs_ = sorted(set(list(range(round(PX0), round(PX1), 70)) + [round(PX1), XB - HW, XB + HW]))
+    xs_ = [x_ for x_ in xs_ if not (XB - HW < x_ < XB + HW)]
+    SY = 330  # les escaliers sont un peu à l'écart de la porte, pour ne pas encombrer son abord
+    # falaise nord : coin sud-ouest, escalier (ouest), bord de carte, puis le rebord d'est en ouest
+    yn0, ys0 = rim_n(PX0), rim_s(PX0)
+    nrim = [(x_, rim_n(x_)) for x_ in reversed(xs_)]  # est -> ouest, se termine au coin sud-ouest
+    npoly = [nrim[-1], (round(PX0), yn0 - SY), (round(PX0) - 50, yn0 - SY - 90), (round(PX0), yn0 - SY - 180),
+             (round(PX0), -60), (round(PX1), -60)] + nrim[:-1]
+    srim = [(x_, rim_s(x_)) for x_ in xs_]  # ouest -> est
+    spoly = srim + [(round(PX1), H + 60), (round(PX0), H + 60), (round(PX0), ys0 + SY + 180), (round(PX0) - 50, ys0 + SY + 90), (round(PX0), ys0 + SY)]
+
+    def open_edge(poly_):  # arête du rebord à l'endroit de la passerelle : bloque le sol, pas la passerelle
+        n_ = len(poly_)
+        return [k for k in range(n_) if {poly_[k][0], poly_[(k + 1) % n_][0]} == {XB - HW, XB + HW}]
+    cliffs = [
+        {"c": (round(PX0 + 300), yn0 - SY - 90), "r": round(PX1 - PX0 + 300), "poly": npoly, "ramp": 1, "cliff": True, "open": open_edge(npoly)},
+        {"c": (round(PX0 + 300), ys0 + SY + 90), "r": round(PX1 - PX0 + 300), "poly": spoly, "ramp": len(spoly) - 3, "cliff": True, "open": open_edge(spoly)},
+    ]
+    stairs_pts = [(PX0 - 160, yn0 - SY - 90), (PX0 - 160, ys0 + SY + 90)]  # pieds des escaliers
+    overpass = {"x": XB, "hw": HW, "poly": [(XB - HW, rim_n(XB - HW)), (XB + HW, rim_n(XB + HW)), (XB + HW, rim_s(XB + HW)), (XB - HW, rim_s(XB - HW))]}
+
+    def cliff_dist(px, py):
+        """distance au bord des falaises (négative sur l'une d'elles)"""
+        best = 1e9
+        for q_ in cliffs:
+            pl = q_["poly"]
+            n_ = len(pl)
+            d_ = min(seg_dist(px, py, *pl[k], *pl[(k + 1) % n_]) for k in range(n_))
+            if point_in_poly(px, py, pl):
+                return -d_
+            best = min(best, d_)
+        return best
+    # mur extérieur : nord (bord est de la falaise nord, son rebord, puis la porte) et sud (symétrique)
+    north = [(round(PX1 - 40), y_) for y_ in range(-80, rim_n(PX1 - 40) - 40, 50)]
+    north += [(x_, rim_n(x_) - 40) for x_ in reversed(xs_) if PX0 + 40 <= x_ <= PX1 - 40 and abs(x_ - XB) > HW + 30]
+    a_ = (round(PX0 + 40), rim_n(PX0 + 40) - 40)
+    north.append(a_)
+    nseg = max(2, int(dist(*a_, *og) / 36))
+    north += [(round(a_[0] + (og[0] - a_[0]) * k / nseg), round(a_[1] + (og[1] - a_[1]) * k / nseg)) for k in range(1, nseg)]
+    b_ = (round(PX0 + 40), rim_s(PX0 + 40) + 40)
+    nseg = max(2, int(dist(*b_, *og) / 36))
+    south_w = [(round(og[0] + (b_[0] - og[0]) * k / nseg), round(og[1] + (b_[1] - og[1]) * k / nseg)) for k in range(1, nseg)] + [b_]
+    south_w += [(x_, rim_s(x_) + 40) for x_ in xs_ if PX0 + 40 < x_ <= PX1 - 40 and abs(x_ - XB) > HW + 30]
+    south_w += [(round(PX1 - 40), y_) for y_ in range(rim_s(PX1 - 40) + 90, H + 81, 50)]
+    outer = north + [og] + south_w
     ogap = [dist(*w, *og) < GATE_HALF + 20 for w in outer]
     for i in range(len(outer) - 1):
-        if not ogap[i] and not ogap[i + 1]:
+        if not ogap[i] and not ogap[i + 1] and dist(*outer[i], *outer[i + 1]) < 120:  # trou du mur à la passerelle
             wall_segs.append((*outer[i], *outer[i + 1]))
     idx = [i for i, w in enumerate(outer) if ogap[i]]
     p1, p2 = outer[max(0, idx[0] - 1)], outer[min(len(outer) - 1, idx[-1] + 1)]
@@ -739,7 +853,7 @@ def gen_map(seed):
     # cours d'eau : partent d'un bord (nord ou sud), serpentent et finissent dans un étang ; un pont là où le chemin passe
     rivers, river_segs, bridges, river_pts = [], [], [], []
     rx_c = sorted([OUTER_X] + [r["x"] for r in ridges] + [SHORE_X - 600])
-    slots = [(a + b) / 2 for a, b in zip(rx_c, rx_c[1:]) if b - a > 1500 and OUTER_X + 800 < (a + b) / 2 < SHORE_X - 1400]
+    slots = [(a + b) / 2 for a, b in zip(rx_c, rx_c[1:]) if b - a > 1500 and PX1 + 700 < (a + b) / 2 < SHORE_X - 1400]
     rnd.shuffle(slots)
     done_slots = set()
     for x0r in [x for x in slots[:3] for _ in range(4)]:  # jusqu'à 4 essais de tracé par emplacement
@@ -886,6 +1000,8 @@ def gen_map(seed):
                 continue
             if any(dist(cx_, cy_, *q["c"]) < WATCH_R * 2 + 40 for q in plateaus):
                 continue
+            if cliff_dist(cx_, cy_) < WATCH_R + 60 or min(dist(cx_, cy_, *q_) for q_ in stairs_pts) < 220:
+                continue
             plateaus.append(watch(cx_, cy_))
             return
 
@@ -910,6 +1026,8 @@ def gen_map(seed):
                 continue
             if any(dist(x_, y_, d_["x"], d_["y"]) < 140 for d_ in defenses) or any(dist(x_, y_, *q["c"]) < WATCH_R + 70 for q in plateaus):
                 continue
+            if cliff_dist(x_, y_) < 80 or min(dist(x_, y_, *q_) for q_ in stairs_pts) < 170:
+                continue
             defenses.append({"k": k, "x": round(x_), "y": round(y_), "need": need})
             return
 
@@ -933,6 +1051,16 @@ def gen_map(seed):
     for ty in (H * 0.13, H * 0.87):
         wpt = min((w for w in wall if w[0] < WALL_X + 600), key=lambda w: abs(w[1] - ty))
         place_watch(wpt[0], wpt[1], [(-150, 0), (-170, 120), (-170, -120), (-260, 0)])
+    # tours de guet sur la falaise, derrière le mur, au-dessus du couloir
+    for side_, n_t in ((-1, CLIFF_TOWERS), (1, CLIFF_TOWERS - 1)):
+        for k in range(n_t):
+            x_ = PX0 + 260 + (PX1 - PX0 - 480) * (k + (0.5 if side_ > 0 else 0)) / max(1, CLIFF_TOWERS - 1)
+            if abs(x_ - XB) < 230:
+                x_ = XB - 230 if x_ < XB else XB + 230
+            if not PX0 + 200 < x_ < PX1 - 120:
+                continue
+            y_ = rim_n(x_) - 40 - WALL_HALF - WATCH_R - 40 if side_ < 0 else rim_s(x_) + 40 + WALL_HALF + WATCH_R + 40
+            plateaus.append(watch(x_, y_))
     guards = [q["c"] for q in plateaus]
     # balcons du labo (même mécanique que les tours de guet, sans garde)
     for (ya, yb) in BALCONIES:
@@ -946,7 +1074,8 @@ def gen_map(seed):
     def sb_ok(x, y):
         return (60 < y < H - 60 and wall_dist(x, y) > 70 and def_dist(x, y) > 80 and dist(x, y, *LAB) > 560
                 and office_dist(x, y) > 120 and river_dist(x, y) > RIVER_HALF + 40
-                and all(dist(x, y, *q["c"]) > q["r"] + 40 for q in plateaus) and path_dist(x, y) > 96)
+                and all(dist(x, y, *q["c"]) > q["r"] + 40 for q in plateaus) and path_dist(x, y) > 96
+                and cliff_dist(x, y) > 40 and ridge_dist(x, y) > RIDGE_HALF + 30)
     for gi, g in enumerate(gates):
         line = trunk if g.get("outer") else branches[gi]
         k0 = min(range(len(line)), key=lambda i: dist(*line[i], g["x"], g["y"]))
@@ -983,6 +1112,8 @@ def gen_map(seed):
             continue
         if any(dist(px, py, *t) < r + 170 for t in towers) or any(dist(px, py, q["c"][0], q["c"][1]) < r + q["r"] + 140 for q in plateaus):
             continue
+        if cliff_dist(px, py) < r + 160:
+            continue
         n = 12
         ph = rnd.uniform(0, 6.28)
         poly = []
@@ -1004,6 +1135,11 @@ def gen_map(seed):
         if dist(px, py, *LAB) < 720 or office_dist(px, py) < 180 or dist(px, py, *SHOP_C) < 430 or dist(px, py, armory["x"], armory["y"]) < ARMORY_R + 150 or near_path(px, py, path_m) or wall_dist(px, py) < 110 or ridge_dist(px, py) < 100 or river_dist(px, py) < RIVER_HALF + 45:
             return False
         if any(dist(px, py, *t) < 170 for t in towers):
+            return False
+        if OUTER_X - 100 < px < PX1 + 150 and abs(py - y_corr) < CLIFF_EDGE + camp + 40:
+            return False  # couloir dégagé entre la falaise et l'arête
+        cd_ = cliff_dist(px, py)
+        if -90 < cd_ < 120 or min(dist(px, py, *q_) for q_ in stairs_pts) < 200 or (cd_ < 0 and not allow_top):  # ni sur le rebord ni dans l'escalier
             return False
         for q in plateaus:
             d = dist(px, py, *q["c"])
@@ -1120,6 +1256,7 @@ def gen_map(seed):
         obstacles.append((tx, ty, 58))
     obstacles.append((armory["x"], armory["y"] - 10, ARMORY_R))
     sandbags = [sb for sb in sandbags if all(dist(x_, y_, *q["c"]) > q["r"] + 40 for q in plateaus for (x_, y_) in ((sb[0], sb[1]), (sb[2], sb[3])))]
+    plateaus += cliffs  # les falaises sont ajoutées en dernier : les tests ci-dessus utilisent leur contour (cliff_dist)
     for (ax, ay, bx, by) in sandbags:
         n_ = max(1, round(dist(ax, ay, bx, by) / 26))
         for k in range(n_ + 1):
@@ -1136,7 +1273,7 @@ def gen_map(seed):
             "interior": [(k, x, y, w) for (k, x, y, w, _) in INTERIOR],
             "shopPath": shop_path, "armory": armory, "sandbags": sandbags, "defenses": defenses, "office": {"segs": OFFICE_WALLS, "seat": OFFICE_SEAT, "rect": OFF_RECT, "door": OFF_DOOR,
                                               "desk": OFFICE_DESK}, "balconies": BALCONIES, "labWallSegs": lab_segments()[:LAB_WALL_N], "shopRect": SHOP_RECT, "shopDoor": SHOP_DOOR, "shopSegs": shop_segments(), "vendor": VENDOR, "vendorR": VENDOR_R,
-            "shopInterior": [(k, x, y, w) for (k, x, y, w, _) in SHOP_INTERIOR], "shoreX": SHORE_X, "boss": (W - 650, trunk[-1][1]), "seed": seed}
+            "shopInterior": [(k, x, y, w) for (k, x, y, w, _) in SHOP_INTERIOR], "shoreX": SHORE_X, "overpass": overpass, "boss": (W - 650, trunk[-1][1]), "seed": seed}
 
 
 def point_in_poly(x, y, poly):
@@ -1170,11 +1307,21 @@ class Colliders:
         self.segs = []
         for sg in m["wallSegs"]:
             self.segs.append((*sg, WALL_HALF))
+        layer = {}  # indice de segment -> 1 : bloque seulement le sol, 2 : seulement ce qui est en hauteur
         for q in m["plateaus"]:
             poly, n = q["poly"], len(q["poly"])
             for k in range(n):
                 if k not in (q["ramp"], (q["ramp"] + 1) % n):
+                    if k in q.get("open", ()):
+                        layer[len(self.segs)] = 1
                     self.segs.append((*poly[k], *poly[(k + 1) % n], 6))
+        ov = m.get("overpass")
+        self.overpass = ov["poly"] if ov else None
+        if ov:  # garde-corps de la passerelle
+            a, b, c, d = ov["poly"]
+            for sg in ((*a, *d), (*b, *c)):
+                layer[len(self.segs)] = 2
+                self.segs.append((*sg, 6))
         for sg in lab_segments():
             self.segs.append((*sg, 12))
         for sg in shop_segments():
@@ -1204,6 +1351,7 @@ class Colliders:
         self.plateaus = m["plateaus"]
 
         self.bbs = [(min(ax, bx) - h, min(ay, by) - h, max(ax, bx) + h, max(ay, by) + h) for (ax, ay, bx, by, h) in self.segs]
+        self.layer = [layer.get(i, 0) for i in range(len(self.segs))]
 
     def add_circle(self, c):
         """obstacle circulaire ajouté en cours de partie (défense achetée à la boutique)"""
@@ -1212,20 +1360,29 @@ class Colliders:
             for cy_ in range(int((c[1] - c[2] - 40) // 160), int((c[1] + c[2] + 40) // 160) + 1):
                 self.cgrid.setdefault((cx, cy_), []).append(c)
 
+    def on_overpass(self, x, y):
+        return bool(self.overpass) and point_in_poly(x, y, self.overpass)
+
+    def high_after(self, x, y, was_high):
+        """en hauteur : sur un plateau, ou sur la passerelle si on y est arrivé par le haut (sinon on passe dessous)"""
+        return self.high(x, y) or (was_high and self.on_overpass(x, y))
+
     def high(self, x, y):
         for q in self.plateaus:
             if abs(x - q["c"][0]) < q["r"] * 1.3 and abs(y - q["c"][1]) < q["r"] * 1.3 and point_in_poly(x, y, q["poly"]):
                 return True
         return False
 
-    def push(self, x, y, r, extra=()):
-        """repousse un cercle hors des segments épais et des cercles ; rejet rapide par boîte englobante"""
-        segs, bbs = self.segs, self.bbs
+    def push(self, x, y, r, extra=(), high=False):
+        """repousse un cercle hors des segments épais et des cercles ; rejet rapide par boîte englobante.
+        high : l'entité est en hauteur (falaise, passerelle) ; certains segments ne concernent qu'un des deux niveaux."""
+        segs, bbs, lay = self.segs, self.bbs, self.layer
+        skip = 1 if high else 2
         for it in range(2):
             x0_, y0_ = x, y
             for i in self.grid.get((int(x // self.CELL), int(y // self.CELL)), ()):
                 bx0, by0, bx1, by1 = bbs[i]
-                if x < bx0 - r or x > bx1 + r or y < by0 - r or y > by1 + r:
+                if x < bx0 - r or x > bx1 + r or y < by0 - r or y > by1 + r or lay[i] == skip:
                     continue
                 ax, ay, bx, by, h = segs[i]
                 x, y = push_seg(x, y, r + h, ax, ay, bx, by)
@@ -1266,6 +1423,76 @@ class NavGrid:
 
     def free(self, i, j):
         return 0 <= i < self.nx and 0 <= j < self.ny and not self.blk[j * self.nx + i]
+
+    def block_circle(self, x, y, r):
+        """obstacle rond ajouté en cours de partie (défense achetée) : ses cases deviennent infranchissables"""
+        C, R = self.C, r + PLAYER_R - 3
+        for j in range(int((y - R) // C), int((y + R) // C) + 1):
+            for i in range(int((x - R) // C), int((x + R) // C) + 1):
+                if 0 <= i < self.nx and 0 <= j < self.ny and math.hypot(i * C + C / 2 - x, j * C + C / 2 - y) < R:
+                    self.blk[j * self.nx + i] = 1
+
+    def flow(self, x, y, rad=20):
+        """champ de distances (en pas de case) vers le point (x, y), dans une fenêtre de rad cases autour.
+        Renvoie (i0, j0, côté, tableau) ; -1 = case inaccessible ou hors fenêtre."""
+        C, nx, ny, blk = self.C, self.nx, self.ny, self.blk
+        g = self.nearest_free(int(x // C), int(y // C), 3)
+        if not g:
+            return None
+        S_ = 2 * rad + 1
+        i0, j0 = g[0] - rad, g[1] - rad
+        free = bytearray(S_ * S_)  # cases libres de la fenêtre
+        for b in range(S_):
+            j = j0 + b
+            if 0 <= j < ny:
+                for a in range(S_):
+                    i = i0 + a
+                    if 0 <= i < nx and not blk[j * nx + i]:
+                        free[b * S_ + a] = 1
+        dist_ = [-1] * (S_ * S_)
+        start = rad * S_ + rad
+        dist_[start] = 0
+        q = [start]
+        k = 0
+        steps = (1, -1, S_, -S_, S_ + 1, S_ - 1, -S_ + 1, -S_ - 1)
+        while k < len(q):
+            c = q[k]
+            k += 1
+            a, b = c % S_, c // S_
+            d = dist_[c] + 1
+            for st in steps:
+                n_ = c + st
+                if n_ < 0 or n_ >= S_ * S_ or dist_[n_] != -1 or not free[n_]:
+                    continue
+                na = n_ % S_
+                if abs(na - a) > 1:  # débordement de ligne
+                    continue
+                if st not in (1, -1, S_, -S_) and not (free[c + (na - a)] and free[c + (st - (na - a))]):
+                    continue  # pas de coin coupé
+                dist_[n_] = d
+                q.append(n_)
+        return (i0, j0, S_, dist_)
+
+    def descend(self, field, x, y):
+        """prochaine case (centre) qui rapproche de la cible d'un champ de flux, ou None hors du champ"""
+        if not field:
+            return None
+        i0, j0, S_, dist_ = field
+        C = self.C
+        a, b = int(x // C) - i0, int(y // C) - j0
+        if not (0 <= a < S_ and 0 <= b < S_):
+            return None
+        cur = dist_[b * S_ + a]
+        best, bd = None, cur if cur >= 0 else 1e9
+        for da, db in ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1)):
+            na, nb = a + da, b + db
+            if 0 <= na < S_ and 0 <= nb < S_:
+                d = dist_[nb * S_ + na]
+                if 0 <= d < bd:
+                    best, bd = (na, nb), d
+        if best is None:
+            return None
+        return (best[0] + i0) * C + C / 2, (best[1] + j0) * C + C / 2
 
     def free_at(self, x, y):
         return self.free(int(x // self.C), int(y // self.C))
@@ -1457,12 +1684,20 @@ class Player(Ent):
     def t(self, k):
         return self.talents.get(k, 0)
 
+    def st(self, k):
+        """rang d'un talent de statistique pour le personnage lui-même (chez le Gérant, ces bonus vont à ses soldats)"""
+        return 0 if self.cls == "manager" and k in MANAGER_UNIT_STATS else self.t(k)
+
     def max_hp(self):
         L = min(self.lvl, LVL_TIER)
-        return int(CLASSES[self.cls]["hp"] * (1 + 0.08 * (L - 1) + 0.03 * max(0, self.lvl - LVL_TIER)) * (1 + 0.12 * self.t("vit")))
+        role_hp = 1 + 0.015 * (L - 1) if ROLE.get(self.cls) == "tank" else 1
+        return int(CLASSES[self.cls]["hp"] * (1 + 0.08 * (L - 1) + 0.03 * max(0, self.lvl - LVL_TIER)) * (1 + 0.12 * self.st("vit"))
+                   * early_mul(self.lvl, 0.75) * role_hp)
 
     def power(self):
-        m = (1 + 0.06 * (min(self.lvl, LVL_TIER) - 1) + 0.02 * max(0, self.lvl - LVL_TIER)) * (1 + 0.08 * self.t("pow")) * self.smul
+        L = min(self.lvl, LVL_TIER)
+        m = (1 + 0.06 * (L - 1) + 0.02 * max(0, self.lvl - LVL_TIER)) * (1 + 0.08 * self.st("pow")) * self.smul
+        m *= early_mul(self.lvl, 0.6) * ((1 + 0.01 * (L - 1)) if ROLE.get(self.cls) == "dps" else 1)
         now = GAME.time
         ster = self.fx_ster > now or self.fx_serum > now
         if ster:
@@ -1479,7 +1714,7 @@ class Player(Ent):
         return self.power() * (1 + 0.15 * self.t("healp"))
 
     def speed(self):
-        s = CLASSES[self.cls]["spd"] * (1 + 0.05 * self.t("spd"))
+        s = CLASSES[self.cls]["spd"] * (1 + 0.05 * self.st("spd"))
         now = GAME.time
         if self.fx_adren > now or self.fx_serum > now:
             s *= 1.35
@@ -1521,6 +1756,8 @@ class Player(Ent):
 
     def armor(self):
         a = CLASSES[self.cls]["armor"] + 0.06 * self.t("armor")
+        if ROLE.get(self.cls) == "tank":
+            a += 0.004 * (min(self.lvl, LVL_TIER) - 1)
         return min(0.7, a)
 
     def ok(self):
@@ -1596,12 +1833,34 @@ class Proj(Ent):
 # =====================================================================================
 #  Partie
 # =====================================================================================
+class LGrid:
+    """grille spatiale des larves, construite une fois par pas après leur déplacement et partagée par tous
+    les systèmes (projectiles, défenses, tourelles, mercenaires, soldats, mines, couverture)"""
+    CELL = 100
+
+    def __init__(self, larvae=()):
+        self.cells = {}
+        C = self.CELL
+        for l in larvae:
+            self.cells.setdefault((int(l.x // C), int(l.y // C)), []).append(l)
+
+    def near(self, x, y, r):
+        """larves des cases qui touchent le carré de demi-côté r autour de (x, y) (à filtrer par distance)"""
+        C, cells = self.CELL, self.cells
+        for ix in range(int((x - r) // C), int((x + r) // C) + 1):
+            for iy in range(int((y - r) // C), int((y + r) // C) + 1):
+                c = cells.get((ix, iy))
+                if c:
+                    yield from c
+
+
 class Game:
     def __init__(self):
         self.players = {}  # id -> Player
         self.reset()
 
     def reset(self):
+        self.lg = LGrid()
         self.phase = "lobby"  # lobby | play | win | lose
         self.map = gen_map(random.randint(0, 10 ** 9))
         m = self.map
@@ -1613,6 +1872,8 @@ class Game:
             self.gate_idx.append(min(range(len(r)), key=lambda i: dist(*r[i], g["x"], g["y"])))
         self.col = Colliders(m)
         self.nav = NavGrid(self.col)
+        self.lanes = [self.route_lanes(r) for r in self.routes]
+        self.flows = {}
         self.build_covers(m)
         self.defenses = [{"k": d["k"], "x": d["x"], "y": d["y"], "need": d.get("need"), "cd": random.uniform(0, 1), "on": False} for d in m.get("defenses", ())]
         self.lab_hp = self.lab_max = 4000
@@ -1693,7 +1954,7 @@ class Game:
         self.boss["max"] = self.boss["hp"] = 45000 * (0.6 + 0.4 * n)
         for t in self.towers:
             t["max"] = t["hp"] = t["max"] * (0.7 + 0.3 * n)
-        self.announce("Les larves remontent depuis la mer : environ 1 minute pour vous préparer !", "#ffd34d", "threat_up")
+        self.announce("Les larves remontent depuis la mer : environ 30 secondes pour vous préparer !", "#ffd34d", "threat_up")
         # vague initiale déjà en route le long du chemin
         r0 = self.routes[0]
         trunk_len = len(self.map["trunk"])
@@ -1714,6 +1975,8 @@ class Game:
     def level_up(self, p, silent=False):
         p.lvl += 1
         p.points += 1
+        if ROLE.get(p.cls) == "sup" and p.lvl in SUPPORT_BONUS_LVLS:
+            p.points += 1  # soutien : compétences plus tôt
         if p.lvl == UNLOCK_LVL:
             self.reach_tier(p)
         if p.lvl == LVL_TIER:
@@ -1747,12 +2010,16 @@ class Game:
             return  # mercenaires : rien n'est mémorisé
         key = prog_key(p.name)
         before = set(progress_of(p.name)["unlocked"])
-        rec = PROGRESS.setdefault(key, {"name": p.name, "l30": []})
+        rec = PROGRESS.setdefault(key, {"name": p.name, "l30": [], "keep": []})
         if p.cls not in rec["l30"]:
             rec["l30"].append(p.cls)
             save_progress()
-        for c in sorted(set(progress_of(p.name)["unlocked"]) - before):
+        after = set(progress_of(p.name)["unlocked"])
+        for c in sorted(after - before):
             self.announce(f"🔓 {p.name} débloque le personnage {CLASSES[c]['name']} !", "#7dff8a")
+        # personnage qui en demande deux : on signale l'étape franchie (sans dévoiler lequel)
+        if any(p.cls in ps and len(ps) > 1 and c not in after for ps, c in UNLOCK_TREE):
+            self.announce(f"🔓 {p.name} franchit une étape de l'arbre : un second personnage au niveau 20 ouvrira la suite", "#b8f5c0")
         w = next((w for w, i in CLIENTS.items() if i == p.id), None)
         if w:
             send(w, prog_msg(p.name))
@@ -1819,6 +2086,43 @@ class Game:
             p.revive = 0
             p.downs += 1
             self.announce(f"{p.name} est à terre ! Allez le relever !", "#ff8080", "hurt")
+
+    def units_near(self, x, y, r):
+        return [u for u in self.units.values() if abs(u["x"] - x) < r and abs(u["y"] - y) < r and dist(u["x"], u["y"], x, y) < r]
+
+    def heal_unit(self, u, amt, src=None):
+        """soin d'un soldat (soldats du Gérant, gardes) : mêmes sources de soin que pour les joueurs"""
+        if u["id"] not in self.units:
+            return 0
+        h = min(amt, u["max"] - u["hp"])
+        if h > 0:
+            u["hp"] += h
+            self.ev(e="heal", x=round(u["x"]), y=round(u["y"]), v=round(h))
+            if src and src in self.players:
+                self.players[src].heal_done += h
+        return h
+
+    def shield_unit(self, u, hp, dur):
+        now = self.time
+        u["shield_hp"] = max(u.get("shield_hp", 0) if u.get("shield_until", 0) > now else 0, hp)
+        u["shield_until"] = now + dur
+
+    def apply_product_unit(self, u, prod, src):
+        """produits du Pharmacologue sur un soldat : adrénaline (vitesse), stéroïdes (dégâts), anesthésiant (encaisse),
+        sérum (les trois sans contrecoup), antidote (soin)"""
+        now = self.time
+        o = self.players.get(src)
+        d = 1 + 0.15 * (o.t("dosage") if o else 0)
+        if prod == "antidote":
+            self.heal_unit(u, u["max"] * 0.2 * (o.apm(1) if o else 1), src)
+        elif prod == "serum":
+            u["adren_until"] = u["ster_until"] = u["anest_until"] = now + 8 * (o.apm(3) ** 0.5 if o else 1)
+        elif prod == 0:
+            u["adren_until"] = now + 6 * d
+        elif prod == 1:
+            u["ster_until"] = now + 6 * d
+        elif prod == 2:
+            u["anest_until"] = now + 4 * d
 
     def heal_player(self, p, amt, src=None):
         if not p.ok():
@@ -2038,7 +2342,8 @@ class Game:
         if slot >= 2 and not p.has_slot(slot - 1):
             return
         cls = p.cls
-        base_cd = p.slot_cd(slot) * (p.cdm() if slot > 0 else 1 / (1 + 0.1 * p.t("aspd")))
+        aspd = (1 + 0.1 * p.st("aspd")) * ((1 + 0.01 * (min(p.lvl, LVL_TIER) - 1)) if ROLE.get(cls) == "dps" else 1)  # Cadence, et rôle « dégâts »
+        base_cd = p.slot_cd(slot) * (p.cdm() if slot > 0 else 1 / aspd)
         a = math.atan2(my - p.y, mx - p.x)
         # les projectiles partent du canon (à hauteur du fusil) et visent le curseur depuis ce point
         ga = math.atan2(my - (p.y - GUN_H), mx - p.x)
@@ -2161,11 +2466,17 @@ class Game:
                 for q in self.players.values():
                     if q.ok() and dist(q.x, q.y, p.x, p.y) < 380:
                         self.heal_player(q, q.max_hp() * 0.35 * p.apm(1) * p.heal_power() / p.power(), p.id)
+                for u in self.units_near(p.x, p.y, 380):
+                    self.heal_unit(u, u["max"] * 0.35 * p.apm(1) * p.heal_power() / p.power(), p.id)
                 self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=380)
             elif slot == 3:
                 best = min((q for q in self.players.values() if q.ok() and dist(q.x, q.y, p.x, p.y) < 650),
                            key=lambda q: dist(q.x, q.y, mx, my), default=None)
-                if best:
+                bu = min(self.units_near(p.x, p.y, 650), key=lambda u: dist(u["x"], u["y"], mx, my), default=None)
+                if bu and (not best or dist(bu["x"], bu["y"], mx, my) < dist(best.x, best.y, mx, my)):
+                    self.shield_unit(bu, 80 * p.apm(2) * p.heal_power(), 6)  # le soldat le plus proche du curseur
+                    self.ev(e="fx", k="wall", x=round(bu["x"]), y=round(bu["y"]), r=40)
+                elif best:
                     best.shield_hp = 80 * p.apm(2) * p.heal_power()
                     best.shield_until = now + 6
                     self.ev(e="buff", id=best.id, k="bubble", d=6)
@@ -2180,6 +2491,8 @@ class Game:
                 for q in self.players.values():
                     if q.ok() and dist(q.x, q.y, p.x, p.y) < 450:
                         self.heal_player(q, q.max_hp() * 0.2, p.id)
+                for u in self.units_near(p.x, p.y, 450):
+                    self.heal_unit(u, u["max"] * 0.2, p.id)
                 self.ev(e="fx", k="revive", x=round(p.x), y=round(p.y), r=450)
         elif cls == "cryo":
             if slot == 0:
@@ -2306,6 +2619,8 @@ class Game:
                         q.shield_hp = max(q.shield_hp if q.shield_until > now else 0, 70 * k * (1 + 0.04 * (p.lvl - 1)))
                         q.shield_until = now + 5
                         self.ev(e="buff", id=q.id, k="bubble", d=5)
+                for u in self.units_near(p.x, p.y, 420):
+                    self.shield_unit(u, 70 * k * (1 + 0.04 * (p.lvl - 1)), 5)
                 self.ev(e="fx", k="taunt", x=round(p.x), y=round(p.y), r=420)
             elif i == 2:  # Grappin à vapeur
                 for l in list(self.larvae.values()):
@@ -2326,8 +2641,13 @@ class Game:
             if i == 1:  # Transfusion
                 best = min((q for q in self.players.values() if q.ok() and q.id != p.id and dist(q.x, q.y, p.x, p.y) < 700),
                            key=lambda q: dist(q.x, q.y, mx, my), default=None) or p
-                self.heal_player(best, best.max_hp() * 0.55 * k * p.heal_power() / p.power(), p.id)
-                self.ev(e="fx", k="groupheal", x=round(best.x), y=round(best.y), r=90)
+                bu = min(self.units_near(p.x, p.y, 700), key=lambda u: dist(u["x"], u["y"], mx, my), default=None)
+                if bu and dist(bu["x"], bu["y"], mx, my) < dist(best.x, best.y, mx, my):  # soldat visé
+                    self.heal_unit(bu, bu["max"] * 0.55 * k * p.heal_power() / p.power(), p.id)
+                    self.ev(e="fx", k="groupheal", x=round(bu["x"]), y=round(bu["y"]), r=90)
+                else:
+                    self.heal_player(best, best.max_hp() * 0.55 * k * p.heal_power() / p.power(), p.id)
+                    self.ev(e="fx", k="groupheal", x=round(best.x), y=round(best.y), r=90)
             elif i == 2:  # Coup de fouet
                 for q in self.players.values():
                     if q.ok() and dist(q.x, q.y, p.x, p.y) < 400:
@@ -2540,6 +2860,8 @@ class Game:
                 for q in self.players.values():
                     if q.ok() and dist(q.x, q.y, p.x, p.y) < 460:
                         self.heal_player(q, q.max_hp() * 0.08 * len(mine) * p.apm(2), p.id)
+                for u in self.units_near(p.x, p.y, 460):
+                    self.heal_unit(u, u["max"] * 0.08 * len(mine) * p.apm(2), p.id)
                 self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=460)
                 return True
             if slot == 4:
@@ -2627,7 +2949,9 @@ class Game:
                 ek = p.evo("R")
                 for u in self.units.values():
                     if u["owner"] == p.id:
-                        u["order"] = ("amove", p.x + random.uniform(-80, 80), p.y + random.uniform(-80, 80))
+                        rx, ry = p.x + random.uniform(-80, 80), p.y + random.uniform(-80, 80)
+                        u["order"], u["hold"] = ("move", rx, ry), False  # rappel : on revient d'abord, on combat ensuite
+                        u["path"] = self.full_route(u["x"], u["y"], rx, ry)
                         if ek:  # Ralliement héroïque
                             u["hp"] = min(u["max"], u["hp"] + u["max"] * 0.35 * ek)
                             u["guard_until"] = now + 5
@@ -2938,9 +3262,9 @@ class Game:
         if l.frozen_until > now:
             return
         best, bd = None, 460
-        cx, cy = int(l.x // 80), int(l.y // 80)
-        for ix in range(cx - 6, cx + 7):
-            for iy in range(cy - 6, cy + 7):
+        cx, cy = int(l.x // 100), int(l.y // 100)
+        for ix in range(cx - 5, cx + 6):
+            for iy in range(cy - 5, cy + 6):
                 for o in grid.get((ix, iy), ()):
                     if o.ally_until or o.id not in self.larvae:
                         continue
@@ -3003,7 +3327,16 @@ class Game:
         if utype in ("rifle", "heavy") and self.armory["lvl"] >= 2:
             upg *= 1.15  # centre d'armement modernisé : meilleur équipement
         lv = 1 + 0.06 * (p.lvl - 1)
-        return d["hp"] * lv * upg, d["dmg"] * p.power() * upg
+        # Vitalité et Puissance du Gérant : tous ses soldats, quel que soit leur type
+        return d["hp"] * lv * upg * (1 + 0.12 * p.t("vit")), d["dmg"] * p.power() * upg * (1 + 0.08 * p.t("pow"))
+
+    def refresh_units(self, p):
+        """talent de statistique acheté : met à jour les soldats déjà sur le terrain (PV au même pourcentage)"""
+        for u in self.units.values():
+            if u["owner"] == p.id:
+                hp, dmg = self.unit_stats(p, u["type"])
+                u["hp"] = hp * u["hp"] / max(1, u["max"])
+                u["max"], u["dmg"] = hp, dmg
 
     def rts_prod(self, p, utype):
         d = UNIT_TYPES.get(utype)
@@ -3023,7 +3356,7 @@ class Game:
         if p.cls != "manager":
             return
         n = 0
-        sel = [self.units[i] for i in ids if i in self.units and (self.units[i]["owner"] == p.id or self.units[i].get("garrison"))]
+        sel = [self.units[i] for i in ids if i in self.units and self.units[i]["owner"] == p.id]  # les gardes des tours ne prennent pas d'ordres
         for k, u in enumerate(sel):
             # formation : légère dispersion autour du point
             ang, rad = k * 2.4, 22 * math.sqrt(k)
@@ -3124,7 +3457,14 @@ class Game:
             dmg *= 0.5
         if u.get("rdr_until", 0) > self.time:
             dmg *= 1 - u["rdr"]
-        u["hp"] -= dmg * (1 - UNIT_TYPES[u["type"]]["armor"])
+        if u.get("anest_until", 0) > self.time:
+            dmg *= 0.5
+        dmg *= 1 - UNIT_TYPES[u["type"]]["armor"]
+        if u.get("shield_until", 0) > self.time and u.get("shield_hp", 0) > 0:  # bulle, cri de ralliement
+            a_ = min(dmg, u["shield_hp"])
+            u["shield_hp"] -= a_
+            dmg -= a_
+        u["hp"] -= dmg
         if u["hp"] <= 0:
             del self.units[u["id"]]
             if u.get("garrison"):
@@ -3159,10 +3499,6 @@ class Game:
             self.add_guard(*r[1])
         if not self.units:
             return
-        grid = {}
-        for l in self.larvae.values():
-            if not l.ally_until:
-                grid.setdefault((int(l.x // 150), int(l.y // 150)), []).append(l)
         for u in list(self.units.values()):
             d = UNIT_TYPES[u["type"]]
             u["cd"] -= dt
@@ -3171,20 +3507,20 @@ class Game:
             if not owner and not garrison:
                 del self.units[u["id"]]
                 continue
-            if garrison:
+            if garrison:  # gardes des tours : autonomes, deux fois plus puissants (et trois fois plus rapides au tir, plus bas)
                 vet = self.up["vets"]
-                u["dmg"] = 11 * (1 + 0.1 * (self.threat_lvl - 1)) * (1 + 0.35 * vet)
-            moving_only = u["order"] and u["order"][0] == "move"
-            # cible la plus proche
-            tgt, bd = None, d["range"] + (200 if not u["hold"] else 0)
-            if u["type"] != "medic" and not moving_only:
-                cx, cy = int(u["x"] // 150), int(u["y"] // 150)
-                for ix in range(cx - 3, cx + 4):
-                    for iy in range(cy - 3, cy + 4):
-                        for l in grid.get((ix, iy), ()):
-                            dd = dist(l.x, l.y, u["x"], u["y"])
-                            if dd < bd and l.id in self.larvae:
-                                tgt, bd = l, dd
+                u["dmg"] = GUARD_POWER * 11 * (1 + 0.1 * (self.threat_lvl - 1)) * (1 + 0.35 * vet)
+            # ordre de déplacement : le soldat va d'abord au point demandé ; en route, il tire sur ce qui est
+            # déjà à portée, sans poursuivre ni s'arrêter. Arrivé, il reprend le combat normalement.
+            moving = u["order"] and u["order"][0] == "move"
+            tgt, bd = None, d["range"] + (200 if not u["hold"] and not moving else 0)
+            if u["type"] != "medic":
+                for l in self.lg.near(u["x"], u["y"], bd):
+                    if l.ally_until:
+                        continue
+                    dd = dist(l.x, l.y, u["x"], u["y"])
+                    if dd < bd and l.id in self.larvae:
+                        tgt, bd = l, dd
                 if tgt is None:
                     for t in self.towers:
                         if t["hp"] > 0 and abs(t["x"] - u["x"]) < bd + 60 and abs(t["y"] - u["y"]) < bd + 60:
@@ -3195,41 +3531,42 @@ class Game:
             if u["type"] == "medic":
                 if u["cd"] <= 0:
                     u["cd"] = d["rate"]
-                    heal = 14 * d["rate"] * owner.power() * (1 + 0.25 * owner.t("a3p"))
+                    heal = 14 * d["rate"] * owner.power() * (1 + 0.25 * owner.t("a3p")) * (1 + 0.08 * owner.t("pow"))
                     for o in self.units.values():
                         if o is not u and o["hp"] < o["max"] and dist(o["x"], o["y"], u["x"], u["y"]) < d["range"]:
                             o["hp"] = min(o["max"], o["hp"] + heal)
                     for q in self.players.values():
                         if q.ok() and dist(q.x, q.y, u["x"], u["y"]) < d["range"]:
-                            self.heal_player(q, heal * 0.6, u["owner"])
+                            self.heal_player(q, heal, u["owner"])
             elif tgt:
                 u["a"] = math.atan2(tgt.y - u["y"], tgt.x - u["x"])
                 reach = d["range"] + tgt.r
-                if bd > reach and not u["hold"]:
+                udmg = u["dmg"] * (1.4 if u.get("ster_until", 0) > now else 1)  # stéroïdes du Pharmacologue
+                if bd > reach and not u["hold"] and not moving:
                     goal = (tgt.x, tgt.y)
                 elif bd <= reach and u["cd"] <= 0:
-                    u["cd"] = d["rate"] / (1 + 0.2 * self.up["vets"]) if garrison else d["rate"]
+                    u["cd"] = d["rate"] / (GUARD_RATE * (1 + 0.2 * self.up["vets"])) if garrison else d["rate"] / (1 + 0.1 * owner.t("aspd"))
                     if u.get("amp_until", 0) > now:
                         u["cd"] /= u["amp"]
                     if u["type"] in ("rifle", "guard", "lab"):
                         gh = 40 if self.at_post(u) else 26
                         self.fire(u["x"] + math.cos(u["a"]) * 18, u["y"] - gh + math.sin(u["a"]) * 10,
-                                  math.atan2(tgt.y - (u["y"] - gh), tgt.x - u["x"]), 950, d["range"] / 950 * 1.15, u["dmg"], "p", "bullet", u["owner"], hi=False)
+                                  math.atan2(tgt.y - (u["y"] - gh), tgt.x - u["x"]), 950, d["range"] / 950 * 1.15, udmg, "p", "bullet", u["owner"], hi=False)
                         self.ev(e="ushot", i=u["id"])
                     elif u["type"] == "cryo":
                         for l in list(self.larvae.values()):
                             if not l.ally_until and dist(l.x, l.y, u["x"], u["y"]) < d["range"] + l.r and abs(angdiff(math.atan2(l.y - u["y"], l.x - u["x"]), u["a"])) < 0.45:
                                 self.slow(l, 0.5, 1.0)
-                                self.hurt_larva(l, u["dmg"] * (1 + 0.25 * (owner.t("a2p") if owner else 0)), u["owner"])
+                                self.hurt_larva(l, udmg * (1 + 0.25 * (owner.t("a2p") if owner else 0)), u["owner"])
                         for t in self.towers:
                             if t["hp"] > 0 and dist(t["x"], t["y"], u["x"], u["y"]) < d["range"] + 60 and abs(angdiff(math.atan2(t["y"] - u["y"], t["x"] - u["x"]), u["a"])) < 0.6:
-                                self.hurt_tower(t, u["dmg"], u["owner"])
+                                self.hurt_tower(t, udmg, u["owner"])
                         self.ev(e="cone", id=-u["id"], x=round(u["x"]), y=round(u["y"]), a=round(u["a"], 2), r=d["range"], w=0.45, k="cryo")
                     else:
                         if isinstance(tgt, TowerTgt):
-                            self.hurt_tower(tgt.t, u["dmg"], u["owner"])
+                            self.hurt_tower(tgt.t, udmg, u["owner"])
                         else:
-                            self.hurt_larva(tgt, u["dmg"], u["owner"])
+                            self.hurt_larva(tgt, udmg, u["owner"])
                         self.ev(e="bite", x=round(tgt.x), y=round(tgt.y))
             if goal is None and u["order"] and not u["hold"]:
                 if u["path"]:
@@ -3243,10 +3580,11 @@ class Game:
                         goal = None
                         if self.at_post(u):
                             u["hold"] = True  # revenu à son poste : il y reste
-                if tgt and not moving_only and bd <= d["range"] + tgt.r:
+                if tgt and not moving and bd <= d["range"] + tgt.r:
                     goal = None  # en mode attaque, on s'arrête pour tirer
             ox_, oy_ = u["x"], u["y"]
             if goal:
+                goal = self.nav_toward(u, "nav", u["x"], u["y"], goal, now)  # rivière, falaise, bâtiment, défense : on contourne
                 dx, dy = goal[0] - u["x"], goal[1] - u["y"]
                 dl = math.hypot(dx, dy) or 1
                 dx, dy = dx / dl, dy / dl
@@ -3254,8 +3592,11 @@ class Game:
                     u["dodge"] -= dt
                     sd = u.get("dside", 1)
                     dx, dy = dx * 0.35 - dy * sd, dy * 0.35 + dx * sd
-                u["x"] += dx * d["spd"] * dt
-                u["y"] += dy * d["spd"] * dt
+                vs = d["spd"] * (1 + 0.05 * owner.t("spd")) if owner else d["spd"]
+                if u.get("adren_until", 0) > now:
+                    vs *= 1.35
+                u["x"] += dx * vs * dt
+                u["y"] += dy * vs * dt
                 if not tgt:
                     u["a"] = math.atan2(dy, dx)
             # séparation entre soldats
@@ -3267,7 +3608,8 @@ class Game:
                 if 0 < dd < 30:
                     u["x"] += ddx / dd * (30 - dd) * 0.3
                     u["y"] += ddy / dd * (30 - dd) * 0.3
-            u["x"], u["y"] = self.col.push(max(20, min(W - 20, u["x"])), max(20, min(H - 20, u["y"])), u["r"])
+            u["x"], u["y"] = self.col.push(max(20, min(W - 20, u["x"])), max(20, min(H - 20, u["y"])), u["r"], high=u.get("high", False))
+            u["high"] = self.col.high_after(u["x"], u["y"], u.get("high", False))  # en hauteur (tour, falaise, passerelle) : voit plus loin
             if goal and math.hypot(u["x"] - ox_, u["y"] - oy_) < d["spd"] * dt * 0.25:
                 u["stuck"] = u.get("stuck", 0) + dt
                 if u["stuck"] > 0.5:
@@ -3379,8 +3721,8 @@ class Game:
             p.x = max(20, min(W - 20, p.x))
             p.y = max(20, min(H - 20, p.y))
             if not p.ch["fly"]:  # cheat vol : traverse tout
-                p.x, p.y = self.col.push(p.x, p.y, PLAYER_R)
-            p.high = self.col.high(p.x, p.y)
+                p.x, p.y = self.col.push(p.x, p.y, PLAYER_R, high=p.high)
+            p.high = self.col.high_after(p.x, p.y, p.high)  # sur la passerelle : en hauteur seulement si on y est monté par une falaise
             # labo = obstacle
             p.inside = lab_inside(p.x, p.y)
             p.aim = math.atan2(p.my - p.y, p.mx - p.x)
@@ -3467,6 +3809,28 @@ class Game:
         self.ev(e="emerge", x=round(x), y=round(y))
         return l
 
+    def route_lanes(self, r):
+        """pour chaque point de la route : normale et demi-largeur libre (70 px, 180 px près de la mer) de part et d'autre.
+        Chaque larve suit sa propre voie dans cette largeur : la colonne s'étale au lieu de s'empiler sur une ligne."""
+        out = []
+        n = len(r)
+        for i in range(n):
+            a, b = r[max(0, i - 1)], r[min(n - 1, i + 1)]
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            dl = math.hypot(dx, dy) or 1
+            nx_, ny_ = -dy / dl, dx / dl
+            w = 0
+            cap = 180 if r[i][0] > SHORE_X - 400 else 70  # près de la mer (sortie de la Reine) : route bien plus large
+            for o in (20, 35, 50, 70, 100, 140, 180):
+                if o > cap:
+                    break
+                if all(self.nav.free_at(r[i][0] + nx_ * o * sd, r[i][1] + ny_ * o * sd) for sd in (1, -1)):
+                    w = o
+                else:
+                    break
+            out.append((nx_, ny_, w))
+        return out
+
     def spawn_larva(self, kind, route_k=None, x=None, y=None):
         if route_k is None:
             route_k = random.randrange(3)
@@ -3475,8 +3839,26 @@ class Game:
             x, y = r[0][0] + random.uniform(0, 300), r[0][1] + random.uniform(-200, 200)
         l = Larva(kind, self.threat_lvl, x, y, r)
         l.rk = route_k
+        l.lane = random.uniform(-1, 1)
         self.larvae[l.id] = l
         return l
+
+    def flow_step(self, key, tx, ty, x, y, now):
+        """prochain point vers une cible (joueur, soldat, tourelle) en contournant les obstacles. Un champ de flux par
+        cible (rayon de 20 cases), recalculé quand elle s'est déplacée de plus de 2 cases ou toutes les secondes, sert à toutes
+        les larves qui la poursuivent."""
+        C = NavGrid.C
+        cell = (int(tx // C), int(ty // C))
+        f = self.flows.get(key)
+        stale = not f or abs(f[0][0] - cell[0]) + abs(f[0][1] - cell[1]) > 2 or now - f[1] > 1.0
+        # au plus un champ calculé par pas (un calcul coûte quelques ms) : les autres attendent avec l'ancien champ
+        if stale and getattr(self, "flow_tick", -1) != self.lframe:
+            self.flow_tick = self.lframe
+            f = self.flows[key] = (cell, now, self.nav.flow(tx, ty, 20))
+            if len(self.flows) > 60:  # cibles disparues
+                for k_ in [k_ for k_, v in self.flows.items() if now - v[1] > 3]:
+                    del self.flows[k_]
+        return self.nav.descend(f[2], x, y) if f else None
 
     def find_target(self, l, now):
         melee = not l.range
@@ -3547,13 +3929,32 @@ class Game:
         self.n_allied = sum(1 for o in self.larvae.values() if o.ally_until)
         self.tgt_players = [q for q in self.players.values() if q.targetable()]  # cibles possibles, calculées une fois par image
         doors = [(*g["p1"], *g["p2"], 16) for g in self.gates if g["hp"] > 0]
-        grid = {}
-        for l in self.larvae.values():
-            grid.setdefault((int(l.x // 80), int(l.y // 80)), []).append(l)
+        # grille partagée : construite ici une seule fois par pas, puis réutilisée par les projectiles, les défenses,
+        # les tourelles, les mercenaires, les soldats, les mines et la couverture (décalage d'un pas : quelques px)
+        self.lg = LGrid(self.larvae.values())
+        grid = self.lg.cells
+        # larves lointaines (aucun joueur, soldat ni tourelle à proximité) : mises à jour une image sur deux, avec un pas
+        # double. Personne ne les voit de près, et c'est la moitié du coût de la foule qui remonte depuis la mer.
+        HC = 600
+        hot = set()
+        for (x_, y_, r_) in ([(q.x, q.y, 1500) for q in self.players.values() if q.state != "dead"]
+                             + [(u["x"], u["y"], 700) for u in self.units.values()]
+                             + [(t["x"], t["y"], 700) for t in self.turrets.values()]):  # portée des gardes : 600 px
+            for ix in range(int((x_ - r_) // HC), int((x_ + r_) // HC) + 1):
+                for iy in range(int((y_ - r_) // HC), int((y_ + r_) // HC) + 1):
+                    hot.add((ix, iy))
+        odd = self.lframe % 2
+        self.n_far = 0
         for l in list(self.larvae.values()):
             if l.id not in self.larvae:
                 continue
-            l.atk_cd -= dt
+            ldt = dt
+            if not l.ally_until and (int(l.x // HC), int(l.y // HC)) not in hot:
+                self.n_far += 1
+                if (l.id + odd) % 2:
+                    continue
+                ldt = dt * 2
+            l.atk_cd -= ldt
             if l.ally_until:
                 self.update_allied_larva(l, dt, now, grid)
                 continue
@@ -3602,9 +4003,16 @@ class Game:
                     lx0, ly0, lx1, ly1 = LAB_RECT  # vise le point du mur le plus proche
                     attack = ("lab", 0, min(max(l.x, lx0 + 4), lx1 - 4), min(max(l.y, ly0 + 4), ly1 - 4), 1000)
                 else:
-                    while l.wp < len(r) - 1 and dist(l.x, l.y, *r[l.wp]) < 45:
-                        l.wp += 1
-                    gx, gy = r[l.wp]
+                    # point suivant dès qu'on en est proche ou qu'on l'a dépassé (poussée par la foule, on ne revient pas en arrière)
+                    while l.wp < len(r) - 1:
+                        p0, p1 = r[l.wp], r[l.wp + 1]
+                        if dist(l.x, l.y, *p0) < 45 or (l.x - p0[0]) * (p1[0] - p0[0]) + (l.y - p0[1]) * (p1[1] - p0[1]) > 0:
+                            l.wp += 1
+                        else:
+                            break
+                    nx_, ny_, w_ = self.lanes[l.rk][l.wp]
+                    o_ = getattr(l, "lane", 0) * w_
+                    gx, gy = r[l.wp][0] + nx_ * o_, r[l.wp][1] + ny_ * o_
             if attack:
                 kind, o, ox, oy, orad = attack
                 d = dist(l.x, l.y, ox, oy)
@@ -3612,6 +4020,13 @@ class Game:
                 l.a = math.atan2(oy - l.y, ox - l.x)
                 if d > reach:
                     gx, gy = ox, oy
+                    if kind in ("p", "u", "t") and d > 60:
+                        if (self.lframe + l.id) % 3 == 0:  # ligne de vue vérifiée une image sur trois
+                            l.blk = not self.nav.los(l.x, l.y, ox, oy)
+                        if getattr(l, "blk", False):
+                            nxt = self.flow_step((kind, id(o)), ox, oy, l.x, l.y, now)
+                            if nxt:
+                                gx, gy = nxt
                 elif l.atk_cd <= 0:
                     l.atk_cd = l.rate
                     if l.kind == "mutant_spitter":
@@ -3635,7 +4050,7 @@ class Game:
             if gx is not None:
                 dx, dy = gx - l.x, gy - l.y
                 dl = math.hypot(dx, dy) or 1
-                nx, ny = l.x + dx / dl * sp * dt, l.y + dy / dl * sp * dt
+                nx, ny = l.x + dx / dl * sp * ldt, l.y + dy / dl * sp * ldt
                 # murs de glace
                 blocked = None
                 for w in self.walls.values():
@@ -3652,7 +4067,7 @@ class Game:
             # séparation (distances au carré : la racine n'est calculée que pour les larves qui se chevauchent)
             px0, py0 = l.x, l.y
             lx, ly, lr = l.x, l.y, l.r
-            cx, cy = int(lx // 80), int(ly // 80)
+            cx, cy = int(lx // 100), int(ly // 100)
             for ix in (cx - 1, cx, cx + 1):
                 for iy in (cy - 1, cy, cy + 1):
                     cell = grid.get((ix, iy))
@@ -3677,9 +4092,7 @@ class Game:
                 l.col_ok = (l.x, l.y)
 
     def update_projs(self, dt, now):
-        grid = {}
-        for l in self.larvae.values():
-            grid.setdefault((int(l.x // 100), int(l.y // 100)), []).append(l)
+        grid = self.lg.cells  # cases de 100 px
         for pr in list(self.projs.values()):
             ox_, oy_ = pr.x, pr.y
             pr.x += pr.vx * dt
@@ -3697,7 +4110,15 @@ class Game:
             if pr.team == "p" and not dead:
                 # fléchettes du Pharmacologue : touchent les alliés
                 if pr.buff is not None:
-                    for q in self.players.values():
+                    for u in self.units_near(pr.x, pr.y, 30 + pr.r + 16):
+                        self.apply_product_unit(u, pr.buff, pr.owner)
+                        if pr.evo == "disperse":
+                            for u2 in self.units_near(u["x"], u["y"], pr.spread):
+                                if u2 is not u:
+                                    self.apply_product_unit(u2, pr.buff, pr.owner)
+                        dead = True
+                        break
+                    for q in ([] if dead else self.players.values()):
                         if q.id != pr.owner and q.ok() and dist(q.x, q.y, pr.x, pr.y) < 30 + pr.r:
                             self.apply_product(q, pr.buff, pr.owner)
                             if pr.evo == "disperse":  # le produit gagne les alliés autour
@@ -3716,7 +4137,14 @@ class Game:
                             break
                 # soins alliés
                 if not dead and pr.heal:
-                    for q in self.players.values():
+                    for u in self.units_near(pr.x, pr.y, 30 + pr.r + 16):
+                        if u["hp"] < u["max"] and f"u{u['id']}" not in pr.hit:
+                            pr.hit.add(f"u{u['id']}")
+                            self.heal_unit(u, pr.heal, pr.owner)
+                            if not getattr(pr, "chain", 0):
+                                dead = True
+                            break
+                    for q in ([] if dead else self.players.values()):
                         if q.id != pr.owner and q.ok() and q.hp < q.max_hp() and dist(q.x, q.y, pr.x, pr.y) < 30 + pr.r and f"a{q.id}" not in pr.hit:
                             self.heal_player(q, pr.heal, pr.owner)
                             if getattr(pr, "chain", 0):  # Sérum ricochet
@@ -3851,7 +4279,7 @@ class Game:
         if self.on_watch(p.x, p.y):
             return True
         best, bd = None, 750
-        for l in self.larvae.values():
+        for l in self.lg.near(p.x, p.y, 750):
             if l.ally_until or abs(l.x - p.x) > bd or abs(l.y - p.y) > bd:
                 continue
             d = dist(l.x, l.y, p.x, p.y) * (0.6 if l.kind == "mutant_spitter" else 1)  # les cracheurs comptent en priorité
@@ -3898,6 +4326,7 @@ class Game:
             if not d["on"] and (not d["need"] or self.up.get(d["need"], 0) > 0):
                 d["on"] = True
                 self.col.add_circle((d["x"], d["y"], 36))
+                self.nav.block_circle(d["x"], d["y"], 36)  # les mercenaires et les soldats la contournent
 
     def update_defenses(self, dt, now):
         L = self.threat_lvl
@@ -3933,7 +4362,7 @@ class Game:
                 continue
             if k == "turret":
                 best, bd = None, rng
-                for l in self.larvae.values():
+                for l in self.lg.near(d["x"], d["y"], rng):
                     if l.ally_until or abs(l.x - d["x"]) > bd or abs(l.y - d["y"]) > bd:
                         continue
                     dd = dist(l.x, l.y, d["x"], d["y"])
@@ -3949,7 +4378,7 @@ class Game:
                 self.ev(e="dfire", x=d["x"], y=d["y"])
                 continue
             # mortier : vise le groupe de larves le plus dense à portée (pas trop près de la muraille)
-            cands = [l for l in self.larvae.values() if not l.ally_until and 260 < dist(l.x, l.y, d["x"], d["y"]) < rng]
+            cands = [l for l in self.lg.near(d["x"], d["y"], rng) if not l.ally_until and l.id in self.larvae and 260 < dist(l.x, l.y, d["x"], d["y"]) < rng]
             if not cands:
                 d["cd"] = 0.5
                 continue
@@ -3997,6 +4426,8 @@ class Game:
                     for q in self.players.values():
                         if q.ok() and dist(q.x, q.y, b["x"], b["y"]) < b["r"]:
                             self.apply_product(q, int(k[-1]), b["owner"])
+                    for u in self.units_near(b["x"], b["y"], b["r"]):
+                        self.apply_product_unit(u, int(k[-1]), b["owner"])
                     self.ev(e="boom", x=round(b["x"]), y=round(b["y"]), r=b["r"], k=k)
                     continue
                 self.aoe(b["x"], b["y"], b["r"], b["dmg"], b["owner"], stun=b["stun"], team=b["team"])
@@ -4198,8 +4629,8 @@ class Game:
             elif frac > 0.95:
                 p.ai_retreat = False
             tgt, bd = None, 520
-            for l in self.larvae.values():
-                if l.ally_until:
+            for l in self.lg.near(p.x, p.y, 520):
+                if l.ally_until or l.id not in self.larvae:
                     continue
                 if abs(l.x - p.x) < bd and abs(l.y - p.y) < bd:
                     d = dist(l.x, l.y, p.x, p.y)
@@ -4292,21 +4723,25 @@ class Game:
                     p.mx, p.my = goal
 
     def nav_goal(self, p, goal, now):
-        """but intermédiaire : tout droit si la voie est libre, sinon le prochain point d'un chemin A* (gardé 2 s)"""
+        return self.nav_toward(p.__dict__, "ai_nav", p.x, p.y, goal, now)
+
+    def nav_toward(self, store, key, x, y, goal, now):
+        """but intermédiaire : tout droit si la voie est libre, sinon le prochain point d'un chemin A* (gardé 2 s).
+        store : dictionnaire où garder le chemin (attributs d'un joueur, ou le soldat lui-même)"""
         nv = self.nav
-        if nv.los(p.x, p.y, goal[0], goal[1]):
-            p.ai_nav = None
+        if nv.los(x, y, goal[0], goal[1]):
+            store[key] = None
             return goal
-        st = getattr(p, "ai_nav", None)
+        st = store.get(key)
         if not st or dist(st[0][0], st[0][1], goal[0], goal[1]) > 90 or now - st[2] > 2.0 or not st[1]:
-            st = p.ai_nav = [goal, nv.path(p.x, p.y, goal[0], goal[1]), now]
+            st = store[key] = [goal, nv.path(x, y, goal[0], goal[1]), now]
         pts = st[1]
         if not pts:
             return goal
-        while len(pts) > 1 and dist(p.x, p.y, *pts[0]) < 24:
+        while len(pts) > 1 and dist(x, y, *pts[0]) < 24:
             pts.pop(0)
         for i in range(min(len(pts), 12) - 1, 0, -1):
-            if nv.los(p.x, p.y, *pts[i]):
+            if nv.los(x, y, *pts[i]):
                 return pts[i]
         return pts[0]
 
@@ -4320,8 +4755,8 @@ class Game:
             if t["cd"] > 0:
                 continue
             best, bd = None, 470
-            for l in self.larvae.values():
-                if l.ally_until:
+            for l in self.lg.near(t["x"], t["y"], 470):
+                if l.ally_until or l.id not in self.larvae:
                     continue
                 d = dist(l.x, l.y, t["x"], t["y"])
                 if d < bd:
@@ -4365,6 +4800,8 @@ class Game:
                     for q in self.players.values():
                         if q.state == "down" and dist(q.x, q.y, z["x"], z["y"]) < z["r"]:
                             q.revive += dt
+                for u in self.units_near(z["x"], z["y"], z["r"]):
+                    u["hp"] = min(u["max"], u["hp"] + z["pw"] * dt)
                 for q in self.players.values():
                     if q.ok() and dist(q.x, q.y, z["x"], z["y"]) < z["r"]:
                         h = min(z["pw"] * dt, q.max_hp() - q.hp)
@@ -4386,8 +4823,8 @@ class Game:
         for m in list(self.mines.values()):
             if m["arm"] > now:
                 continue
-            for l in self.larvae.values():
-                if dist(l.x, l.y, m["x"], m["y"]) < 55 + l.r:
+            for l in self.lg.near(m["x"], m["y"], 100):
+                if l.id in self.larvae and dist(l.x, l.y, m["x"], m["y"]) < 55 + l.r:
                     del self.mines[m["id"]]
                     self.aoe(m["x"], m["y"], 150, m["dmg"], m["owner"])
                     self.ev(e="boom", x=round(m["x"]), y=round(m["y"]), r=150, k="grenade")
@@ -4402,6 +4839,15 @@ class Game:
     def rbuf(o, now):
         """bits des émetteurs du Radiologue sur une unité ou une défense : 1 amplification, 2 protection"""
         return (1 if o.get("amp_until", 0) > now else 0) | (2 if o.get("rdr_until", 0) > now else 0)
+
+    def ubuf(self, u, now):
+        """bits d'état d'un soldat : 1 amplification, 2 protection (Radiologue), 4 bouclier, 8 stéroïdes, 16 adrénaline, 32 anesthésiant"""
+        b = self.rbuf(u, now)
+        if u.get("shield_until", 0) > now and u.get("shield_hp", 0) > 0: b |= 4
+        if u.get("ster_until", 0) > now: b |= 8
+        if u.get("adren_until", 0) > now: b |= 16
+        if u.get("anest_until", 0) > now: b |= 32
+        return b
 
     def snapshot(self):
         now = self.time
@@ -4449,7 +4895,7 @@ class Game:
             "gopen": [round(g["open"], 2) for g in self.gates],
             "gmax": [g["max"] for g in self.gates],
             "fi": [[round(f["x"]), round(f["y"]), f["r"]] for f in self.fires],
-            "un": [[u["id"], UNIT_KINDS.index(u["type"]), round(u["x"]), round(u["y"]), round(u["a"], 1), round(100 * u["hp"] / u["max"]), u["owner"], 1 if self.at_post(u) else 0, self.rbuf(u, now)]
+            "un": [[u["id"], UNIT_KINDS.index(u["type"]), round(u["x"]), round(u["y"]), round(u["a"], 1), round(100 * u["hp"] / u["max"]), u["owner"], 1 if self.at_post(u) else 0, self.ubuf(u, now), 1 if u.get("high") else 0]
                    for u in self.units.values()],
             "bar": [[round(b["x"]), round(b["y"]), b["r"]] for b in self.barrels],
             "chg": [[round(c["x"]), round(c["y"]), c["owner"]] for c in self.charges],
@@ -4519,20 +4965,41 @@ GAME = Game()
 CLIENTS = {}  # writer -> player_id or None
 
 
-def ws_frame(data: bytes, opcode=1):
+# Compression WebSocket (permessage-deflate, RFC 7692). Le compresseur de chaque connexion garde son dictionnaire
+# d'un message à l'autre : un instantané qui ressemble au précédent ne coûte presque rien (effet « delta »).
+DEFLATE = {}  # writer -> zlib.compressobj
+NETSTAT = {"raw": 0, "wire": 0}  # octets avant / après compression (banc d'essai)
+
+
+def ws_frame(data: bytes, opcode=1, rsv1=False):
     n = len(data)
+    b1 = 0x80 | opcode | (0x40 if rsv1 else 0)
     if n < 126:
-        hdr = struct.pack("!BB", 0x80 | opcode, n)
+        hdr = struct.pack("!BB", b1, n)
     elif n < 65536:
-        hdr = struct.pack("!BBH", 0x80 | opcode, 126, n)
+        hdr = struct.pack("!BBH", b1, 126, n)
     else:
-        hdr = struct.pack("!BBQ", 0x80 | opcode, 127, n)
+        hdr = struct.pack("!BBQ", b1, 127, n)
     return hdr + data
+
+
+def ws_text(writer, raw: bytes):
+    """trame texte pour ce client : compressée si la connexion a négocié permessage-deflate"""
+    NETSTAT["raw"] += len(raw)
+    c = DEFLATE.get(writer)
+    if c is None:
+        NETSTAT["wire"] += len(raw)
+        return ws_frame(raw)
+    z = c.compress(raw) + c.flush(zlib.Z_SYNC_FLUSH)
+    if z.endswith(b"\x00\x00\xff\xff"):
+        z = z[:-4]
+    NETSTAT["wire"] += len(z)
+    return ws_frame(z, rsv1=True)
 
 
 async def ws_read(reader):
     b1, b2 = await reader.readexactly(2)
-    op = b1 & 0x0F
+    op, rsv1 = b1 & 0x0F, b1 & 0x40
     n = b2 & 0x7F
     if n == 126:
         n = struct.unpack("!H", await reader.readexactly(2))[0]
@@ -4542,6 +5009,8 @@ async def ws_read(reader):
     data = await reader.readexactly(n)
     if mask:
         data = bytes(b ^ mask[i % 4] for i, b in enumerate(data))
+    if rsv1:  # message compressé par le navigateur (sans dictionnaire partagé : client_no_context_takeover)
+        data = zlib.decompressobj(-15).decompress(data + b"\x00\x00\xff\xff")
     return op, data
 
 
@@ -4549,17 +5018,17 @@ def send(writer, obj):
     try:
         if writer.transport.get_write_buffer_size() > 2_000_000:
             return
-        writer.write(ws_frame(json.dumps(obj, separators=(",", ":")).encode()))
+        writer.write(ws_text(writer, json.dumps(obj, separators=(",", ":")).encode()))
     except Exception:
         pass
 
 
 def broadcast(obj):
-    frame = ws_frame(json.dumps(obj, separators=(",", ":")).encode())
+    raw = json.dumps(obj, separators=(",", ":")).encode()
     for w in list(CLIENTS):
         try:
             if w.transport.get_write_buffer_size() < 2_000_000:
-                w.write(frame)
+                w.write(ws_text(w, raw))
         except Exception:
             pass
 
@@ -4603,7 +5072,7 @@ def base_cells():
 def shared_cells():
     """zone vue par toute l'équipe : coéquipiers + soldats (calculée une fois par snapshot)"""
     pts = [(q.x, q.y, NEAR_MATE) for q in GAME.players.values() if q.state != "dead"]
-    pts += [(u["x"], u["y"], UNIT_SIGHT) for u in GAME.units.values()]
+    pts += [(u["x"], u["y"], UNIT_SIGHT * (1.4 if u.get("high") else 1)) for u in GAME.units.values()]  # en hauteur : plus loin
     return cells_of(pts)
 
 
@@ -4623,6 +5092,43 @@ def filtered_snapshot(snap, me, shared):
     out["l"] = [l for l in snap["l"] if (l[6] & 8) or vis((int(l[2] // C), int(l[3] // C)))]
     out["ev"] = [e for e in snap["ev"] if e.get("e") in GLOBAL_EVENTS or "x" not in e
                  or (int(e["x"] // C), int(e["y"] // C)) in own_ev or vis((int(e["x"] // C), int(e["y"] // C)))]
+    return out
+
+
+# ---------------------------------------------------------------- instantanés différentiels (larves)
+# Pour chaque connexion, on garde les larves qu'elle connaît. Entre deux instantanés complets (toutes les 2 s),
+# on n'envoie que les larves nouvelles ou modifiées ("ld" : autre angle, PV ou état), les simples déplacements de
+# plus de 2 px ("lv" : identifiant, dx, dy à la suite) et les identifiants de celles qui ont disparu de sa vue ("lr").
+# Le client reconstitue la liste complète.
+LSTATE = {}  # writer -> {"n": instantanés depuis le dernier complet, "m": {id: [id, type, x, y, angle, pv, état]}}
+LARVA_KEYFRAME = 30  # un instantané complet toutes les 30 (2 s à 15 Hz)
+
+
+def larva_delta(st, snap):
+    ls = snap["l"]
+    cur = {a[0]: a for a in ls}
+    n = st.get("n", LARVA_KEYFRAME)
+    if n >= LARVA_KEYFRAME or "m" not in st:
+        st["n"], st["m"] = 1, cur
+        return snap  # complet : "l" tel quel
+    old = st["m"]
+    ld, lm, keep = [], [], {}
+    for i, a in cur.items():
+        o = old.get(i)
+        if o is None or abs(a[4] - o[4]) > 0.15 or a[5] != o[5] or a[6] != o[6] or a[1] != o[1]:
+            ld.append(a)  # nouvelle, ou autre angle / PV / état : ligne complète
+            keep[i] = a
+        elif abs(a[2] - o[2]) > 2 or abs(a[3] - o[3]) > 2:
+            lm += (i, a[2] - o[2], a[3] - o[3])  # simple déplacement : identifiant et décalage
+            keep[i] = [i, o[1], a[2], a[3], o[4], o[5], o[6]]  # ce que le client aura après application
+        else:
+            keep[i] = o  # le client garde l'ancienne valeur
+    out = dict(snap)
+    del out["l"]
+    out["ld"] = ld
+    out["lv"] = lm
+    out["lr"] = [i for i in old if i not in cur]
+    st["n"], st["m"] = n + 1, keep
     return out
 
 
@@ -4663,15 +5169,41 @@ def handle_msg(writer, msg):
             cls_ = "gunner"  # un seul gérant de laboratoire à la fois
         p = GAME.add_player(str(msg.get("name", ""))[:16], cls_)
         CLIENTS[writer] = p.id
+        rec = PROGRESS.setdefault(prog_key(p.name), {"name": p.name, "l30": [], "keep": []})
+        rec["seen"] = int(time.time())
+        save_progress()
         # admin : le premier joueur qui joue depuis le PC du serveur
         online = set(CLIENTS.values())
         p.admin = is_local(writer) and not any(q.admin and q.id in online for q in GAME.players.values() if q is not p)
+        LSTATE.pop(writer, None)
         send(writer, init_msg(p.id))
         broadcast(GAME.roster())
         GAME.announce(f"{p.name} ({CLASSES[p.cls]['name']}) rejoint l'équipe", "#9fe0ff")
         return
     if t == "prog":  # menu : personnages débloqués pour le pseudo saisi
         send(writer, prog_msg(str(msg.get("name", ""))[:16]))
+        return
+    if t in ("adm_list", "adm_cls", "adm_reset"):  # admin (PC du serveur) : joueurs connus et leurs personnages
+        if not is_local(writer):
+            return
+        key = str(msg.get("key", ""))
+        rec = PROGRESS.get(key)
+        if t == "adm_cls" and rec and msg.get("cls") in CLASSES:
+            c = msg["cls"]
+            grant, deny = set(rec.get("grant", [])), set(rec.get("deny", []))
+            if c in progress_of(rec.get("name", key))["unlocked"]:
+                grant.discard(c); deny.add(c)
+            else:
+                deny.discard(c); grant.add(c)
+            rec["grant"], rec["deny"] = sorted(grant), sorted(deny)
+            save_progress()
+        elif t == "adm_reset" and rec:  # oublie ce pseudo (progression supprimée, pas d'interdiction)
+            del PROGRESS[key]
+            save_progress()
+        send(writer, {"t": "adm_players", "players": known_players()})
+        if t != "adm_list":  # le menu de ce joueur, s'il est ouvert, se met à jour
+            for w in list(CLIENTS):
+                send(w, {"t": "prog_changed"})
         return
     if t == "resume":  # retour d'un joueur après un rafraîchissement / une coupure : il reprend son personnage
         tok = str(msg.get("token", ""))
@@ -4682,12 +5214,13 @@ def handle_msg(writer, msg):
         for w, i in list(CLIENTS.items()):  # ancienne connexion encore ouverte (autre onglet) : elle perd le personnage
             if i == q.id and w is not writer:
                 CLIENTS[w] = None
-                send(w, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"]})
+                send(w, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"], "admin": is_local(w)})
         if pid and pid != q.id and pid in GAME.players:
             del GAME.players[pid]
         q.disc_t = None
         q.tp_seq += 1
         CLIENTS[writer] = q.id
+        LSTATE.pop(writer, None)
         send(writer, init_msg(q.id))
         broadcast(GAME.roster())
         GAME.announce(f"{q.name} est de retour", "#9fe0ff")
@@ -4704,6 +5237,7 @@ def handle_msg(writer, msg):
             GAME.reset()
             for w, i in CLIENTS.items():
                 if i in GAME.players:
+                    LSTATE.pop(w, None)
                     send(w, init_msg(i))
             broadcast(GAME.roster())
     elif not p:
@@ -4746,6 +5280,8 @@ def handle_msg(writer, msg):
                     p.pick[int(tid[1])] = tid[0]
                 if tid == "vit" and p.ok():
                     p.hp = hp_ratio * p.max_hp()
+                if p.cls == "manager" and tid in ("vit", "pow"):
+                    GAME.refresh_units(p)
     elif t == "pick":  # équipe le sort d'origine ou l'alternative d'un emplacement (si on possède les deux)
         i, v = int(msg.get("slot", 0)), msg.get("v")
         if i in (1, 2, 3) and v in ("a", "b") and p.t(f"{v}{i}"):
@@ -4762,7 +5298,7 @@ def handle_msg(writer, msg):
             GAME.announce(f"{name} change de personnage", "#aaa")
         CLIENTS[writer] = None
         broadcast(GAME.roster())
-        send(writer, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"]})
+        send(writer, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"], "admin": is_local(writer)})
     elif t == "sit":
         if p.cls == "manager" and p.ok():
             if p.seated:
@@ -4798,7 +5334,7 @@ def handle_msg(writer, msg):
             p.ch["spd"] = max(1, min(5, int(v or 1)))
             p.tp_seq += 1
         elif k == "unlock":  # admin : tous les personnages pour son pseudo
-            PROGRESS.setdefault(prog_key(p.name), {"name": p.name, "l30": []})["all"] = True
+            PROGRESS.setdefault(prog_key(p.name), {"name": p.name, "l30": [], "keep": []})["all"] = True
             save_progress()
             send(writer, prog_msg(p.name))
             GAME.announce(f"Tous les personnages sont débloqués pour {p.name} (admin)", "#ffb347")
@@ -4814,6 +5350,12 @@ def handle_msg(writer, msg):
         p.tp_seq += 1
         if "tp" in msg:
             p.x, p.y = float(msg["tp"][0]), float(msg["tp"][1])
+        if "nofog" in msg:  # debug : brouillard coupé (banc d'essai du rendu)
+            p.ch["fog"] = True
+        if "front" in msg and GAME.larvae:  # debug : au milieu des larves (banc d'essai du rendu)
+            ls_ = [l for l in GAME.larvae.values() if not l.ally_until]
+            l_ = sorted(ls_, key=lambda l: l.x)[len(ls_) // 2]
+            p.x, p.y = l_.x - 500, l_.y
         if "plateau" in msg:
             q = GAME.map["plateaus"][int(msg["plateau"]) % len(GAME.map["plateaus"])]
             p.x, p.y = q["c"]
@@ -4910,12 +5452,16 @@ async def on_conn(reader, writer):
         return
     key = headers.get("sec-websocket-key", "")
     acc = base64.b64encode(hashlib.sha1((key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11").encode()).digest()).decode()
-    writer.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {acc}\r\n\r\n".encode())
+    ext = ""
+    if "permessage-deflate" in headers.get("sec-websocket-extensions", "") and "--no-deflate" not in sys.argv:
+        ext = "Sec-WebSocket-Extensions: permessage-deflate; client_no_context_takeover\r\n"
+        DEFLATE[writer] = zlib.compressobj(3, zlib.DEFLATED, -15, 8)
+    writer.write(f"HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: {acc}\r\n{ext}\r\n".encode())
     sock = writer.get_extra_info("socket")
     if sock:
         sock.setsockopt(socket.IPPROTO_TCP, socket.TCP_NODELAY, 1)
     CLIENTS[writer] = None
-    send(writer, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"]})
+    send(writer, {"t": "hello", "phase": GAME.phase, "players": GAME.roster()["players"], "admin": is_local(writer)})
     try:
         while True:
             op, data = await ws_read(reader)
@@ -4933,6 +5479,8 @@ async def on_conn(reader, writer):
         pass
     finally:
         pid = CLIENTS.pop(writer, None)
+        DEFLATE.pop(writer, None)
+        LSTATE.pop(writer, None)
         if pid in GAME.players and pid not in CLIENTS.values():
             # le personnage reste en jeu : le joueur peut le reprendre en rechargeant la page (voir "resume")
             q = GAME.players[pid]
@@ -4971,7 +5519,7 @@ async def game_loop():
             shared = shared_cells()
             for w, pid in list(CLIENTS.items()):
                 if pid in GAME.players:  # les fenêtres encore dans le menu ne reçoivent pas l'état du jeu
-                    send(w, filtered_snapshot(snap, GAME.players[pid], shared))
+                    send(w, larva_delta(LSTATE.setdefault(w, {}), filtered_snapshot(snap, GAME.players[pid], shared)))
                     send(w, GAME.private(GAME.players[pid]))
         delay = nxt - time.perf_counter()
         if delay < -0.5:
