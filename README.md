@@ -43,7 +43,22 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 - **Vagues** : les groupes de larves arrivent deux fois moins souvent mais sont 1,5 fois plus nombreux ; la menace monte 1,5 fois moins vite.
 - **Tours ennemies** : on peut les viser sur toute leur hauteur, pas seulement au pied.
 - **Sorts lancés** (grenades, Molotov, fioles) : un cercle au sol montre le point d'impact ; au-delà de la portée maximale, il devient orange et reste à la limite.
-- L'XP est partagée par tous les joueurs à proximité. Chaque niveau donne 1 point de talent, jusqu'au niveau 50. Le niveau 20 fait avancer l'arbre de déblocage des personnages, le niveau 30 ouvre les **évolutions de sorts** (voir Classes). La courbe d'expérience est volontairement régulière : les niveaux continuent d'arriver en milieu de partie. L'arbre de talents (Tab) s'ouvre en grand ; on le déplace en glissant et on zoome à la molette (ou avec les boutons + / − / ⟲). Le clic gauche y est le premier talent, acquis d'emblée, avec ses améliorations (+10 % par rang) ; le clic droit se débloque au niveau 3, avec les siennes (+15 % d'efficacité, −6 % de recharge par rang). Il n'y a pas d'autre condition de niveau (hors évolutions du niveau 30) : c'est l'ordre des points investis qui compte. L'arbre propose ensuite les techniques, la puissance, l'endurance et une section **Cadence, recharge & vue** commune à toutes les classes (+10 % de vitesse d'attaque, +12 % de portée de vue par rang). **Chaque rang d'un talent est une case** ; un talent enfant part d'un rang précis de son parent (par exemple le passif de classe à partir de Puissance II), ce qui permet un embranchement à chaque niveau. Une suite encore cachée est signalée par un petit pointillé sous la case d'où elle partira. Des **flèches** relient chaque prérequis au talent qu'il débloque (pointillées tant que le prérequis n'est pas rempli, jaunes ensuite), y compris un second parent possible ou un prérequis supplémentaire. Un talent qui demande **deux prérequis** (par exemple une alternative qui exige aussi la compétence précédente, ou l'évolution du clic droit) apparaît dès que son parent est visible, mais reste masqué (« ??? ») jusqu'à ce que les deux soient remplis ; l'info-bulle indique ce qu'il faut. Les améliorations « + » donnent leurs valeurs exactes par rang (durées, dégâts, rayons, soins) au lieu d'un pourcentage d'« efficacité ». Les **sorts actifs** (clics et touches 1 à 3) ont un contour épais bleu (violet pour les alternatives) qui les distingue des passifs. La description d'une case s'affiche dans une info-bulle au premier plan.
+- L'XP est partagée par tous les joueurs à proximité. Chaque niveau donne 1 point de talent, jusqu'au niveau 50. Le niveau 20 fait avancer l'arbre de déblocage des personnages. La courbe d'expérience est volontairement régulière : les niveaux continuent d'arriver en milieu de partie.
+- **Arbre de talents** (Tab) : il s'ouvre en plein écran, zoomé sur le pied du tronc ; on le déplace en glissant et on zoome à la molette (ou avec les boutons + / − / ⟲). **Chaque rang d'un talent est une case**.
+  - **Tronc commun**, au centre, de bas en haut : le clic gauche (acquis d'emblée) et ses améliorations, Puissance, Vitalité, Cadence, Agilité, Célérité, Œil de lynx, le passif de la classe, trois étages de plus, puis tout en haut l'**évolution du clic gauche** (par exemple la Sulfateuse du Gunner).
+  - **Les trois étages du haut** : pour le Gunner, Balles perforantes (les balles traversent une larve de plus par rang), Ricochet (12 % de chances par rang qu'une balle rebondisse vers une autre larve) et Autociblage (le tir se cale sur la larve la plus proche de la visée, dans un cône de 6° par rang). Pour les autres classes : Robustesse (−4 % de dégâts subis par rang), Récupération (après 4 s sans être touché, +0,5 % des PV par seconde et par rang) et Précision (+4 % de dégâts du clic gauche par rang).
+  - **Choix de sorts** : le tronc ouvre un choix pour chaque touche. Les cinq classes de départ ont deux sorts au choix pour chaque touche, clic droit compris ; les autres classes ont un seul sort par touche, pour l'instant. Le choix est **définitif** : l'autre sort se ferme (« Fermé »). On a toujours un sort par clic et par touche. Avec un point par niveau :
+
+    | Choix | S'ouvre après | Niveau |
+    |---|---|---|
+    | Clic droit | une amélioration du clic gauche | 3 |
+    | Touche [1] | Cadence | 6 |
+    | Touche [2] | le passif de classe | 10 |
+    | Touche [3] | le dernier étage du tronc | 15 |
+
+  - **Branches** : le sort choisi ouvre sa branche, qui s'étend à l'horizontale vers l'extérieur, à l'étage juste au-dessus de l'embranchement. On y trouve le sort, ses améliorations « + » (3 rangs, valeurs exactes par rang), puis une **maîtrise** (+15 % d'efficacité et −8 % de recharge par rang). Le clic droit de base a une maîtrise puis son **évolution** (par exemple le Tourbillon du Rempart, vers le niveau 10) ; le second clic droit a une maîtrise de 5 rangs. Chaque choix a son étage : aucun lien ne croise un autre.
+  - **Aucune condition de niveau** : seule la profondeur dans l'arbre compte, c'est-à-dire le nombre de points à investir avant.
+  - **Lecture** : des flèches relient chaque prérequis au talent qu'il ouvre (pointillées tant qu'il n'est pas rempli, jaunes ensuite). Une suite encore cachée est signalée par un petit pointillé. Les sorts actifs ont un contour épais (violet pour les sorts au choix). Le nom complet d'un talent est dans son info-bulle.
 - **Début de partie** : au niveau 1, les personnages n'ont que 60 % de leurs dégâts et 75 % de leurs PV. Ce retard se rattrape niveau après niveau jusqu'au niveau 6 : les 5 premiers niveaux se jouent à l'abri des murailles, avec les tours et les gardes. Ensuite, chaque rôle progresse à sa façon à chaque niveau, jusqu'au niveau 30 :
   - **dégâts** (Gunner, Pyrotechnicien, Alchimiste, Cryogéniste, Généticien) : +1 % de dégâts et +1 % de cadence ;
   - **défenseurs** (Rempart, Bioréacteur) : +1,5 % de PV et +0,4 % de réduction des dégâts ;
@@ -61,7 +76,7 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 - **Le Bionolab** est une pièce vue de l'intérieur, avec une porte au sud. On y apparaît au début et on y réapparaît après un K.O. Le **chef Olivier** est derrière son comptoir cuisine : on se soigne en restant près de lui.
 - **Brouillard de guerre** : on voit dans un cône devant soi (vers la souris) et dans un petit cercle autour de soi. La muraille, les murs du labo, les portes fermées et les falaises (vues d'en bas) bloquent la vue. La vision est partagée entre coéquipiers.
 - **Deux murs défensifs** :
-  - le **mur extérieur**, avec une grande porte sur le chemin, est la première ligne de défense. Sur ses 1 500 derniers pixels, le chemin serpente au fond d'un **couloir** entre deux **falaises** (nord et sud). Le mur extérieur court sur leurs deux rebords, et des tours de guet avec leurs gardes les surplombent (3 au nord, 2 au sud). Les larves avancent en contrebas, sous le tir des gardes. Chaque falaise a un escalier de pierre côté labo, à l'écart de la porte. Vers l'avant du couloir, une **passerelle** de pierre relie les deux falaises au-dessus du chemin. Les larves passent dessous. Un joueur monté par une falaise traverse dessus, en hauteur et hors d'atteinte du corps à corps ; depuis le fond du couloir, on ne peut pas y grimper ;
+  - le **mur extérieur**, avec une grande porte sur le chemin, est la première ligne de défense. Sur ses 1 500 derniers pixels, le chemin serpente au fond d'un **couloir** entre deux **falaises** (nord et sud). Le mur extérieur court sur leurs deux rebords, et des tours de guet avec leurs gardes les surplombent (3 au nord, 2 au sud). Les larves avancent en contrebas, sous le tir des gardes. Chaque falaise a un escalier de pierre côté labo, à l'écart de la porte. Vers l'avant du couloir, une **passerelle** de pierre relie les deux falaises au-dessus du chemin. Les larves passent dessous. Un joueur monté par une falaise traverse dessus, en hauteur et hors d'atteinte du corps à corps ; depuis le fond du couloir, on ne peut pas y grimper. Une tour de guet posée sur une falaise cumule les deux hauteurs : la vision y est encore multipliée par 1,4 (buff « Très haut »), pour les joueurs comme pour les gardes ;
   - la **muraille intérieure**, avec 3 portes, protège le labo.
 - **Tours de guet** : 2 contre le mur extérieur, 5 sur les falaises du couloir, 6 à 8 contre la muraille intérieure, dont une entre chaque paire de portes. On y monte par une échelle, on profite du bonus de hauteur et on est hors d'atteinte des larves au corps à corps. Un **garde** y tire automatiquement sur les larves. Elles sont bordées d'un garde-corps en bois : sur la plate-forme, on est **à couvert** (3 crachats sur 4 sont arrêtés, pour les joueurs comme pour le garde).
 - **Sacs de sable** : une rangée de murets devant chaque porte, côté extérieur, à environ 250 px : un muret part de chaque bord de la route, perpendiculaire à elle : on s'abrite derrière, face aux larves, et la route reste dégagée. Ils bloquent le passage comme les rochers. Images : `deco_sandwall` (de face) et `deco_sandwall_side` (de côté).
@@ -92,7 +107,7 @@ Les **points de recherche** 🧪 sont **communs** à toute l'équipe. Chaque lar
 | Mortiers de défense (4 niv.) | Niv. 1 : installe un mortier derrière chaque porte intérieure. Puis +30 % de dégâts, +15 % de rayon et +15 % de cadence par niveau | 300 / 250 / 400 / 600 |
 | Glu sur le chemin (3 niv.) | 2 flaques par niveau, au-delà du mur extérieur, qui ralentissent fortement les larves | 100 / 200 / 350 |
 | Longue-vue (3 niv.) | +15 % de portée de vue pour toute l'équipe par niveau (la caméra recule d'autant) | 120 / 240 / 400 |
-| Mercenaire (jusqu'à 6) | Un allié contrôlé par le serveur qui avance sur le chemin jusqu'à la prochaine tour ennemie encore debout, combat et revient se soigner au comptoir. Sans larve à portée, ils attaquent la tour ennemie la plus proche. Ils contournent les obstacles (rivières, balcons, murs du labo) grâce à une grille de navigation. Ils relèvent les joueurs à terre ; le Biomédic soigne les blessés (sérum, zone de soin, bulle, soin de groupe) | 500 / 700 / 900 / 1100 / 1300 / 1500 |
+| Mercenaire (jusqu'à 6) | Un allié contrôlé par le serveur qui avance sur le chemin jusqu'à la prochaine tour ennemie encore debout, combat et revient se soigner au comptoir. Sans larve à portée, ils attaquent la tour ennemie la plus proche. Ils contournent les obstacles (rivières, balcons, murs du labo) grâce à une grille de navigation. Ils relèvent les joueurs à terre ; le Biomédic soigne les blessés (sérum, zone de soin, bulle, soin de groupe). Dans l'arbre de talents, chacun tire au hasard, une fois pour toutes, entre les deux sorts de chaque touche (clic droit compris) | 500 / 700 / 900 / 1100 / 1300 / 1500 |
 
 ## Classes
 
@@ -109,17 +124,57 @@ Elles sont classées par type dans l'écran de sélection.
 
 On ne voit pas à l'avance quel personnage se cache derrière : une case suivante n'apparaît (masquée, « ??? ») que si l'un des personnages qui y mènent est débloqué. Elle indique ce qu'il faut (« Niveau 20 : Pyrotechnicien + ??? (1/2) »), et les flèches deviennent vertes une fois le niveau 20 atteint. Un personnage pas encore débloqué ne montre pas ce qu'il ouvre à lui seul. Seule exception : une case qui demande plusieurs personnages affiche une flèche venant de chacun, même de ceux qu'on ne connaît pas encore. On voit la flèche, pas la classe. Le Gérant est à gauche, au milieu de ses trois prérequis. Les déblocages sont mémorisés par pseudo sur le serveur (`data/progress.json`, non versionné). Les pseudos créés avant l'arbre gardent les personnages qu'ils avaient déjà.
 
-**Évolutions (niveaux 30 à 50)** : au niveau 30, l'arbre de talents propose deux évolutions qui changent la mécanique d'un sort de base ; on peut prendre les deux. L'évolution du clic gauche se prend au bout de la branche **Puissance**, celle du clic droit au bout de la branche **Endurance** ; les points suivants la renforcent (5 rangs). Exemples : la Sulfateuse du Gunner, le Tourbillon du Rempart (blesse, repousse, détruit les projectiles), le Napalm et l'Embrasement du Pyrotechnicien. Les niveaux au-delà de 30 coûtent moins d'expérience et augmentent moins la puissance brute.
+**Évolutions** : l'évolution du clic gauche est au sommet du tronc, celle du clic droit au bout de sa branche ; les points suivants la renforcent (5 rangs). Exemples : la Sulfateuse du Gunner, le Tourbillon du Rempart (blesse, repousse, détruit les projectiles), le Napalm et l'Embrasement du Pyrotechnicien. Les niveaux au-delà de 30 coûtent moins d'expérience et augmentent moins la puissance brute.
 
-**Compétences alternatives** : les cinq classes de base ont, pour chaque emplacement 1, 2 et 3, un second sort qui se débloque à un rang d'une branche de statistiques liée au sort. On peut apprendre les deux : le dernier appris remplace l'autre sur la touche, et un clic sur la case de l'autre dans l'arbre le rééquipe. Chacun a sa propre amélioration (« + », 3 rangs), qui ne compte que pour le sort équipé.
+**Sorts au choix** (classes de départ) : pour chaque touche 1, 2 et 3, un second sort au choix (exclusif). Le clic droit aussi a son second sort :
+- Gunner : **Fusil à pompe**, 7 plombs en éventail à courte portée ; chaque plomb traverse une larve (+1 par rang d'amélioration) ;
+- Rempart : **Coup de bouclier**, frappe en cône qui repousse loin, étourdit 1,2 s et dissipe les crachats ;
+- Biomédic : **Grenade de poison**, qui empoisonne (dégâts pendant 4 s) et ralentit les larves, puis laisse un nuage toxique 3 s ;
+- Cryogéniste : **Lance de glace**, qui traverse 4 larves et les ralentit fortement ;
+- Ingénieur : **Grenade à clous**, qui explose et projette 14 clous tout autour.
 
 | Classe | [1] | [2] | [3] |
 |---|---|---|---|
-| Gunner | Balles incendiaires (Cadence II) | Stimulant (Agilité II) | Barrage de mortier (Puissance IV) |
-| Rempart | Cri de ralliement (Vitalité II) | Grappin à vapeur (Agilité II) | Fournaise (Blindage II) |
-| Biomédic | Transfusion (Vitalité III) | Coup de fouet (Célérité II) | Ange gardien (Thérapie II) |
-| Cryogéniste | Stalagmites (Puissance III) | Glissade (Agilité II) | Comète de glace (Hypothermie II) |
-| Ingénieur | Barricade (Vitalité II) | Charge de démolition (Puissance II) | Méga-tourelle (Logistique II) |
+| Gunner | Rafale / Balles incendiaires | Roulade / Repli tactique | Tir en éventail / Munitions explosives |
+| Rempart | Provocation / Cri de ralliement | Charge / Grappin à vapeur | Séisme / Fournaise |
+| Biomédic | Bulle / Traînée toxique | Soin de groupe / Champ d'adrénaline | Ange gardien / Épidémie |
+| Cryogéniste | Gel / Stalagmites | Mur de glace / Glissade | Blizzard / Comète de glace |
+| Ingénieur | Réparation / Barricade | Mine / Charge de démolition | Surcharge / Méga-tourelle |
+
+**Arbre du Gunner** (fait à la main) :
+- **Pipette-blaster +** I ouvre la Vitalité et le **Fusil à pompe** (à droite) ; au rang II, elle ouvre la Puissance.
+- **Vitalité** I ouvre Œil de lynx, III ouvre Agilité.
+- **Puissance** I ouvre la Cadence ; III ouvre la **Grenade** (à gauche, exclusive avec le Fusil à pompe).
+- **Cadence** I ouvre la Célérité et la touche [1] ; III ouvre les Coups critiques.
+- **Coups critiques** I ouvre les Balles perforantes ; II ouvre la touche [2] et la **Sulfateuse** (évolution du clic gauche, vers le niveau 10).
+- **Balles perforantes** II ouvre le Ricochet, qui à II ouvre l'Autociblage, qui à II ouvre la touche [3].
+- Avec un point par niveau : clic droit au niveau 3, [1] au 6, [2] au 10, [3] au 15.
+
+**Dans l'arbre** : prendre un sort au choix ouvre une confirmation (« Choix définitif », sans nommer les sorts fermés). Ce qu'on peut prendre tout de suite ressort en vert : la case brille et pulse, et le lien qui y mène est animé. Un lien doré plein mène à un talent déjà pris ; doré en pointillés, à un talent ouvert mais sans point à placer.
+
+**Arbre du Biomédic** (fait à la main, même cheminement que le Rempart) :
+- **Soins et protection**, au centre : Sérum ouvre la Vitalité. Vitalité I ouvre la **Zone de soin** (clic droit) ; Vitalité III ouvre la Thérapie. Thérapie I ouvre la touche [1] : **Bulle** ou **Traînée toxique** ; Thérapie II ouvre la Récupération. Récupération III ouvre le **Soin de groupe** [2] et la Robustesse. Robustesse II ouvre la Célérité, et Célérité III l'**Ange gardien** [3].
+- **Offensif**, à droite : Sérum + I ouvre la **Grenade de poison** (clic droit, exclusive avec la Zone de soin) ; II ouvre la Puissance ; III ouvre Œil de lynx puis Agilité. Puissance I ouvre la Cadence, Cadence III la Précision. Précision II ouvre le **Champ d'adrénaline** [2] ; Précision III ouvre le Sérum ricochet, et Sérum ricochet IV l'**Épidémie** [3].
+- **Soin de groupe** : impulsion circulaire autour de soi (35 % des PV des alliés touchés). Les améliorations augmentent le soin et le rayon ; la maîtrise ajoute une impulsion par rang (3 impulsions au rang II, à 0,8 s d'intervalle).
+- **Ange gardien** : relève l'allié à terre le plus proche du curseur (50 % des PV, jusqu'à 80 % avec les améliorations). La maîtrise en fait une zone autour de soi (rayon 400) qui relève tous les alliés à terre et soigne les autres de 20 % ; la zone couvre 2 puis 3 fois plus de terrain aux rangs II et III.
+- Le sérum (clic gauche) fait moitié moins de dégâts aux larves qu'avant ; ses soins sont inchangés. Les dégâts de poison (grenade, traînée, épidémie) s'affichent en chiffres verts toutes les 0,5 s.
+- **Traînée toxique** : pendant 5 s, on laisse une traînée de poison derrière soi ; on est intouchable mais on ne peut que se déplacer. Les améliorations augmentent les dégâts et la durée (jusqu'à 8 s), la maîtrise la vitesse (+15 % par rang).
+- **Champ d'adrénaline** : zone qui suit le Biomédic pendant 15 s ; les alliés à l'intérieur (lui compris) font +15 % de dégâts et tirent 15 % plus vite (jusqu'à 26 % avec les améliorations).
+- **Épidémie** : pulsation large autour de soi (rayon 420, +15 % par rang de maîtrise) ; les larves touchées tombent malades 3 s (léger poison, cercle violet). Une larve malade qui meurt explose (rayon 110, dégâts) et rend malades celles qui l'entourent : la contagion peut s'enchaîner. Les améliorations augmentent le rayon (jusqu'à 160) et les dégâts de l'explosion. Recharge 20 s.
+- Avec un point par niveau : clic droit au niveau 3, [1] au 6, [2] au 10, Sérum ricochet au 11, [3] au 15.
+
+**Arbre du Rempart** (fait à la main) :
+- **Côté défensif**, au centre : Coup de vapeur ouvre la Vitalité. Vitalité I ouvre le **Bouclier** (clic droit) ; Vitalité III ouvre le Blindage. Blindage I ouvre la touche [1] ; Blindage III ouvre la Robustesse. Robustesse III ouvre la **Parade** (3 % de chances par rang d'annuler entièrement un coup, 4 rangs) et la **Charge** (touche [2]). Parade IV ouvre le **Séisme** (touche [3]). Pas de Récupération pour le Rempart.
+- **Côté offensif**, à droite : Coup de vapeur ouvre aussi Coup de vapeur +. Coup de vapeur + I ouvre le **Coup de bouclier** (clic droit, exclusif avec le Bouclier) ; II ouvre la Puissance ; III ouvre Œil de lynx, puis Agilité.
+- **Suite du côté offensif** : Puissance I ouvre la Cadence. Cadence I ouvre la Célérité ; III ouvre les **Coups critiques** (+8 % de chances par rang). Coups critiques II ouvre le **Grappin à vapeur** (touche [2]) ; III ouvre les **Coups dévastateurs** (multiplicateur des critiques ×2 → ×2,25 / ×2,5 / ×2,75), qui ouvrent l'**Onde de choc**. Onde de choc III ouvre la **Fournaise** (touche [3]).
+- **Onde de choc** : chaque rang au-delà du premier ajoute +15 % de portée (+60 % au rang V).
+- Chaque côté donne donc un sort pour [2] et un pour [3] : Charge puis Séisme à gauche, Grappin puis Fournaise à droite.
+- Avec un point par niveau : clic droit au niveau 3, [1] au 6, Grappin au 10, Charge au 11, Onde de choc au 12, Séisme et Fournaise au 15.
+
+**Nouveaux sorts du Gunner** :
+- **Tir en éventail** [3] : pendant 6 s, chaque tir du clic gauche part en 2 balles en cône. Ses améliorations resserrent le cône (24° → 17 / 10 / 6°) et, au rang III, ajoutent une 3e et une 4e balle.
+- **Munitions explosives** [3] : pendant 6 s, chaque balle explose à l'impact (rayon 60, la moitié des dégâts autour).
+- **Repli tactique** [2] : bond en arrière, à l'opposé de la visée, en lâchant une grenade là où l'on était (40 dégâts).
 
 **🛡️ Défenseur**
 - **Rempart** : coups de vapeur, bouclier, provocation, charge, séisme.
@@ -135,7 +190,7 @@ On ne voit pas à l'avance quel personnage se cache derrière : une case suivant
 - **Généticien** : il tire à la seringue (clic gauche). Son clic droit marque une larve pendant 8 s : elle subit +40 % de dégâts et, si elle meurt pendant ce temps (peu importe qui la tue), elle se relève dans son camp et y reste jusqu'à sa mort. 3 larves converties au maximum, +1 par rang de Reprogrammation. Il dispose aussi d'une mutation en brute, de phéromones et du clonage.
 
 **✚ Soin**
-- **Biomédic** : sérum, zone de soin, soin de groupe, bulle, défibrillateur.
+- **Biomédic** : sérum, zone de soin, bulle, soin de groupe, ange gardien ; côté offensif : grenade de poison, traînée toxique, champ d'adrénaline, épidémie.
 - **Pharmacologue** : il tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant. Deux produits donnent un cocktail, trois une overdose. Il a aussi un antidote, un nuage de dispersion et un sérum expérimental.
 
 **🔧 Améliorations**
@@ -148,9 +203,9 @@ On ne voit pas à l'avance quel personnage se cache derrière : une case suivant
   - Clic droit : **déplacement prioritaire**. Les soldats vont d'abord au point demandé ; en route, ils tirent sur ce qui est déjà à portée, sans poursuivre ni s'arrêter. Une fois arrivés, ils combattent normalement. **Maj** + clic droit : attaque-déplacement (ils poursuivent les larves rencontrées et s'arrêtent pour tirer). Clic droit sans sélection : point de ralliement.
   - Les talents de statistique du Gérant (**Vitalité, Puissance, Agilité, Cadence**) renforcent **tous ses soldats**, quel que soit leur type, au lieu du Gérant lui-même : +12 % de PV, +8 % de dégâts et de soins, +5 % de vitesse, +10 % de cadence par rang. Les soldats déjà sur le terrain sont mis à jour à l'achat.
   - **Soins et bonus des autres joueurs sur les soldats** : les soldats du Gérant et les gardes en profitent comme les joueurs. Sont concernés :
-    - les soins de zone : soin de groupe, défibrillateur, zones de soin, flaques consommées de l'Alchimiste ;
+    - les soins de zone : soin de groupe, ange gardien, zones de soin, flaques consommées de l'Alchimiste ;
     - les tirs de soin du Biomédic qui les traversent ;
-    - la Transfusion et la Bulle du Biomédic, qui visent le soldat le plus proche du curseur ;
+    - la Bulle du Biomédic, qui vise le soldat le plus proche du curseur ;
     - le Cri de ralliement du Rempart (bouclier) ;
     - les produits du Pharmacologue (fléchettes et nuages) : adrénaline +35 % de vitesse, stéroïdes +40 % de dégâts, anesthésiant −50 % de dégâts subis, sérum (les trois), antidote (soin).
   - **Affichage** : une bulle bleue autour du soldat signale un bouclier, et de petites pastilles au-dessus de lui signalent les produits.

@@ -1,7 +1,7 @@
 // Bionolabs Defense — client
 import { Sfx } from './audio.js';
 import { World } from './world.js';
-import { Fog, setFogQuality } from './fog.js';
+import { Fog, setFogQuality, HIGH_BONUS } from './fog.js';
 import { Ambient } from './ambient.js';
 import { fillMissingSprites } from './proc.js';
 
@@ -30,7 +30,7 @@ const mm = $('minimap'), mctx = mm.getContext('2d');
 const CLASS_INFO = {
   gunner: { name: 'Gunner', role: 'Dégâts à distance', desc: 'Tir rapide à la pipette-blaster, grenades, rafales et tir perçant. Le meilleur pour nettoyer les vagues et abattre les tours.' },
   tank: { name: 'Rempart', role: 'Défenseur', desc: 'Armure lourde et bouclier. Coups de vapeur en cône, provoque les larves pour protéger l\'équipe, charge et séisme étourdissant.' },
-  healer: { name: 'Biomédic', role: 'Soin', desc: 'Le sérum soigne les alliés touchés. Zones de soin, bulles protectrices et défibrillateur qui relève toute l\'équipe. La vie est rare : il est précieux !' },
+  healer: { name: 'Biomédic', role: 'Soin', desc: 'Le sérum soigne les alliés touchés. Zones de soin, bulles, soin de groupe et ange gardien qui relève les alliés ; ou, côté offensif, poison et adrénaline. La vie est rare : il est précieux !' },
   cryo: { name: 'Cryogéniste', role: 'Contrôle', desc: 'Jet d\'azote qui ralentit, grenade cryogénique qui gèle tout un groupe, murs de glace qui bloquent les larves et blizzard dévastateur.' },
   engineer: { name: 'Ingénieur', role: 'Défense', desc: 'Pose des tourelles automatiques et des mines, répare les portes et le labo. Idéal pour tenir une porte.' },
   bioreactor: { name: 'Bioréacteur', role: 'Défenseur à surchauffe', desc: 'Encaisser et frapper fait monter sa jauge de pression : au-delà de 70 % il frappe plus fort, à 100 % il surchauffe. La Purge libère toute la pression en une onde dévastatrice — à déclencher au bon moment.' },
@@ -275,8 +275,23 @@ $('talGrid').addEventListener('pointerdown', (e) => {
   if (sw) { send({ t: 'pick', slot: Number(sw.dataset.id[1]), v: sw.dataset.id[0] }); sfx.play('ui'); return; }
   const el = e.target.closest('.tal.can');
   if (!el) { TV.drag = { mx: e.clientX, my: e.clientY, x: TV.x, y: TV.y }; return; }
+  if (el && el.dataset.excl && !e.confirmed) { // choix définitif : confirmation (sans nommer les sorts fermés)
+    talConfirm(() => el.dispatchEvent(Object.assign(new PointerEvent('pointerdown', { bubbles: true }), { confirmed: true })));
+    return;
+  }
   if (el) { send({ t: 'tal', id: el.dataset.id }); sfx.play('ui'); el.classList.remove('can'); setTimeout(() => { S.talHtml = ''; renderTalents(); }, 400); }
 });
+function talConfirm(ok) {
+  let m = document.getElementById('talConfirm');
+  if (!m) {
+    m = document.createElement('div'); m.id = 'talConfirm';
+    m.innerHTML = '<div class="tcbox"><b>Choix définitif</b><p>Prendre ce sort fermera d’autres sorts de l’arbre, pour toute la partie.</p>' +
+      '<div class="tcbtn"><button data-c="1">Confirmer</button><button data-c="0">Annuler</button></div></div>';
+    document.body.appendChild(m);
+  }
+  m.style.display = 'flex';
+  m.onpointerdown = (ev) => { const b = ev.target.closest('button'); ev.stopPropagation(); if (!b && ev.target !== m) return; m.style.display = 'none'; if (b && b.dataset.c === '1') ok(); };
+}
 $('lvlBox').onclick = () => toggleTalents();
 $('joinUrl').textContent = location.host;
 
@@ -483,7 +498,7 @@ function handleEvent(e) {
     case 'die': larvaDeath(e, now); break;
     case 'dmg': if (e.i) an('l' + e.i).hit = now; if (e.ti !== undefined) an('t' + e.ti).hit = now; if (e.bi) an('boss').hit = now;
       if (e.v > 0) impact(e, now);
-      if (e.v > 0 || e.c === 2) S.texts.push({ x: e.x + (Math.random() - .5) * 20, y: e.y, s: e.c === 2 ? 'BOUCLIER' : String(e.v), c: e.c === 1 ? '#ffd34d' : e.c === 2 ? '#c78bff' : e.o === S.you ? '#ffffff' : 'rgba(255,255,255,.65)', big: e.c === 1, own: e.o === S.you, t0: now }); break;
+      if (e.v > 0 || e.c === 2 || e.c === 3) S.texts.push({ x: e.x + (Math.random() - .5) * 20, y: e.y, s: e.c === 2 ? 'BOUCLIER' : e.c === 3 ? 'PARADE' : String(e.v), c: e.c === 1 ? '#ffd34d' : e.c === 2 ? '#c78bff' : e.c === 3 ? '#9fe0ff' : e.c === 4 ? '#a8ff6a' : e.o === S.you ? '#ffffff' : 'rgba(255,255,255,.65)', big: e.c === 1 || e.c === 3, own: e.o === S.you, t0: now }); break;
     case 'heal': S.texts.push({ x: e.x, y: e.y - 40, s: '+' + e.v, c: '#7dff8a', t0: now }); break;
     case 'hurt': an('p' + e.id).hurt = now; if (e.id === S.you) { S.shake = Math.max(S.shake, 6); S.hurtFlash = now; sfx.play('hurt', 0.5); } break;
     case 'lvl': S.fx.push({ k: 'lvl', id: e.id, x: e.x, y: e.y, t0: now, d: 1500 }); if (e.id === S.you) { sfx.play('level_up'); announce('NIVEAU SUPÉRIEUR ! (Tab : talents)', '#b78bff'); } break;
@@ -673,7 +688,7 @@ function renderParty(s = S.lastSnap) {
   }).join('');
 }
 // l'emplacement n utilise-t-il l'alternative ? (même règle que le serveur : la dernière apprise ou celle choisie)
-function altOn(me, n) { const t = me?.tal || {}; return !!t['b' + n] && (!t['a' + n] || me.pick?.[n] === 'b'); }
+function altOn(me, n) { const t = me?.tal || {}; return !!t['b' + n]; } // second sort de la touche n (choix exclusif dans l'arbre)
 function slotDef(c, n) { // emplacement n (1..3) : sort de base ou compétence alternative choisie dans l'arbre
   const alt = altOn(S.me, n) && c.talents.find((t) => t.id === 'b' + n);
   return alt ? { icon: alt.icon, name: alt.name } : { icon: c.icons[n - 1], name: c.anames[n - 1] };
@@ -681,10 +696,11 @@ function slotDef(c, n) { // emplacement n (1..3) : sort de base ou compétence a
 function buildAbilities() {
   const cls = S.roster[S.you]?.cls || S.selCls;
   const c = S.classes[cls];
-  S.abKey = cls + [1, 2, 3].map((n) => (altOn(S.me, n) ? 'b' : 'a')).join('');
+  const rAlt = !!(S.me?.tal?.r1 && c.rmbAlt); // second sort de clic droit choisi dans l'arbre
+  S.abKey = cls + (rAlt ? 'R' : 'r') + [1, 2, 3].map((n) => (altOn(S.me, n) ? 'b' : 'a')).join('');
   const defs = [
     { key: 'LMB', icon: `class_${cls}`, name: c.abil[0] },
-    { key: 'RMB', icon: c.rmbIcon, name: c.abil[1] },
+    rAlt ? { key: 'RMB', icon: c.rmbAlt[2], name: c.rmbAlt[0] } : { key: 'RMB', icon: c.rmbIcon, name: c.abil[1] },
     ...[1, 2, 3].map((n) => ({ key: String(n), ...slotDef(c, n) })),
   ];
   $('abilities').innerHTML = defs.map((d, i) => `<div class="ab" id="ab${i}" data-tip="${esc(d.name)}"><img src="assets/img/${d.icon}.png"><span class="key">${d.key === 'LMB' ? '🖱G' : d.key === 'RMB' ? '🖱D' : d.key}</span><div class="cdo"></div><div class="cdt"></div></div>`).join('');
@@ -696,6 +712,7 @@ function buildAbilities() {
 // ---- buffs : icônes en bas à droite de la barre de sorts, détail au survol (bonus personnels et alliés, malus en rouge)
 const BUFFS = [ // [bit du joueur, icône, nom, détail, malus ?]
   [131072, 'deco_sandwall', 'À couvert', 'Abrité derrière un obstacle bas : 3 crachats sur 4 qui le frôlent sont arrêtés. Les obus de mortier passent par-dessus.'],
+  [524288, 'icon_st_sight', 'Très haut', 'Tour de guet posée sur une falaise : les deux hauteurs se cumulent, la vision est encore multipliée par 1,4.'],
   [16, 'icon_st_sight', 'Position surélevée', '+40 % de vision, +30 % de portée et +15 % de dégâts ; hors d’atteinte des larves au corps à corps.'],
   [32768, 'icon_revive', 'Invincible', 'Vous venez d’être relevé : aucun dégât pendant 5 s.'],
   [262144, 'icon_angel', 'Ange gardien', 'Vous ne pouvez pas tomber à terre (il vous reste au moins 1 PV).'],
@@ -737,11 +754,11 @@ function updateMeHud() {
   $('tpts').textContent = m.pts > 0 ? '+' + m.pts : '';
   $('talBtn').classList.toggle('glow', m.pts > 0);
   $('talBtn').textContent = m.pts > 0 ? `Talents (Tab) · ${m.pts} point${m.pts > 1 ? 's' : ''}` : 'Talents (Tab)';
-  { const cls = S.roster[S.you]?.cls; if (cls && S.abKey !== cls + [1, 2, 3].map((n) => (altOn(m, n) ? 'b' : 'a')).join('')) buildAbilities(); }
+  { const cls = S.roster[S.you]?.cls; if (cls && S.abKey !== cls + (m.tal?.r1 && S.classes[cls]?.rmbAlt ? 'R' : 'r') + [1, 2, 3].map((n) => (altOn(m, n) ? 'b' : 'a')).join('')) buildAbilities(); }
   for (let i = 0; i < 5; i++) {
     const el = document.getElementById('ab' + i);
     if (!el) continue;
-    const locked = i === 1 ? !m.tal.r0 : i >= 2 && !m.tal['a' + (i - 1)] && !m.tal['b' + (i - 1)];
+    const locked = i === 1 ? !(m.tal.r0 || m.tal.r1) : i >= 2 && !m.tal['a' + (i - 1)] && !m.tal['b' + (i - 1)];
     el.classList.toggle('locked', locked);
     const cd = m.cd[i], max = m.cdm[i];
     el.querySelector('.cdo').style.setProperty('--p', (cd > 0 && i > 0 ? 100 * cd / max : 0) + '%');
@@ -778,105 +795,121 @@ function renderTalents() {
   const lvl = S.lastSnap?.pm.get(S.you)?.[7] || 1;
   { const ci = CLASS_INFO[cls]; const dh = (ci ? `<b>${esc(ci.role)}</b> · ${esc(ci.desc)}` : '') + (CLASS_EXTRA[cls] || ''); const td = $('talDesc'); if (td.dataset.cls !== cls) { td.dataset.cls = cls; td.innerHTML = dh; } }
   $('talPts').innerHTML = `— <b class="tcls">${esc(CLASS_INFO[cls]?.name || cls)}</b> — ${S.me.pts} point${S.me.pts > 1 ? 's' : ''} disponible${S.me.pts > 1 ? 's' : ''}`;
-  const BW = 66, BS = 76, IND = 30, RH = 106, COLW = 560, X0 = 10, Y0 = 10, HDR = 24;
+  // arbre « classique » : tronc commun au centre (de bas en haut), choix de sorts de part et d'autre, branches qui montent.
+  // Chaque talent a une place [colonne, étage] donnée par le serveur ; ses rangs sont des cases côte à côte.
+  const BW = 60, BS = 68, RH = 118, HDR = 22, TOP = 16;
+  const hand = tree.some((t) => t.pos); // arbre placé à la main par le serveur (Gunner) : positions [x du centre, étage]
+  const rowOf = (t) => (t.pos ? t.pos[1] : t.lay[1]);
+  const maxRow = Math.max(...tree.map(rowOf));
   const rank = (id) => tal[id] || 0;
-  const kids = (id) => tree.filter((t) => reqList(t)[0] === id).sort((a, b) => (a.reqr || 1) - (b.reqr || 1));
   const visible = (t) => { const p = reqList(t); return !p.length || p.some((q) => rank(q) >= (t.reqr || 1)) || rank(t.id) > 0; };
-  // talent à deux prérequis (parent + « need ») : sa case est toujours visible, mais il reste masqué tant qu'ils ne sont pas remplis
-  const dual = (t) => !!(t.need && t.need.length);
-  const revealed = (t) => rank(t.id) > 0 || (visible(t) && (!dual(t) || t.need.some((q) => rank(q) > 0)));
   const nm = (id) => tree.find((q) => q.id === id)?.name || id;
-  const pos = {}; // position de la première case de chaque talent affiché
-  let svg = '', nodes = '', right = 0;
-  const place = (t, x, y) => { // dessine la ligne du talent puis ses enfants ; renvoie le y suivant
-    pos[t.id] = { x, y: y + HDR };
-    const mask = !revealed(t);
-    if (mask) { // case visible mais contenu caché
-      const reqTxt = `Requiert ${reqList(t).map(nm).join(' ou ')}${(t.reqr || 1) > 1 ? ' rang ' + t.reqr : ''} et ${t.need.map(nm).join(' ou ')}`;
-      nodes += `<div class="trow-h mask" style="left:${x}px;top:${y}px">??? <small>0/${t.max}</small></div>`;
-      nodes += `<div class="tal rbox future mask" data-id="${t.id}" style="left:${x}px;top:${y + HDR}px"><span class="qm">?</span>` +
-        `<div class="tdesc"><b>Compétence cachée</b><br><b class="why">🔒 ${esc(reqTxt)}</b></div></div>`;
-      right = Math.max(right, x + BW);
-      return y + RH;
-    }
-    const r = rank(t.id), why = talCheck(t, tal, lvl, tree), can = !why && S.me.pts > 0;
-    const excl = false, lvlLock = lvl < (t.lvl || 1);
-    // sort d'origine / alternative d'un même emplacement : si on possède les deux, on choisit lequel est équipé
-    const slotN = /^[ab][123]$/.test(t.id) ? Number(t.id[1]) : 0, both = slotN && rank('a' + slotN) && rank('b' + slotN);
-    const equipped = slotN && r > 0 && (t.id[0] === 'b') === altOn(S.me, slotN);
-    const swap = both && !equipped;
-    const tag = t.base ? 'Acquis' : both ? (equipped ? 'Équipé' : 'Cliquer pour équiper') : lvlLock ? `Niv ${t.lvl}` : t.alt ? `Alternative [${t.alt}]` : '';
-    nodes += `<div class="trow-h${excl ? ' off' : ''}${t.evo ? ' evo' : ''}${t.alt ? ' alt' : ''}" style="left:${x}px;top:${y}px">${esc(t.name)} <small>${r}/${t.max}</small>${tag ? ` <i>${esc(tag)}</i>` : ''}</div>`;
+  const wOf = (t) => (t.max - 1) * BS + BW;
+  // placement : tronc au centre ; chaque branche s'étend horizontalement vers l'extérieur, à son étage
+  // (placement automatique : seulement pour les arbres sans positions données par le serveur)
+  const auto = hand ? [] : tree;
+  const TW = Math.max(BW, ...auto.filter((t) => !t.lay[0]).map(wOf)) / 2, GAP0 = 110, GAP = 120;
+  const off = {}; // id -> [côté, distance du centre au bord intérieur]
+  const groups = {};
+  for (const t of auto) if (t.lay[0]) (groups[t.lay[1] + ':' + Math.sign(t.lay[0])] ||= []).push(t);
+  let ext = TW;
+  for (const g of Object.values(groups)) {
+    let o = TW + GAP0;
+    for (const t of g.sort((a, b) => Math.abs(a.lay[0]) - Math.abs(b.lay[0]))) { off[t.id] = [Math.sign(t.lay[0]), o]; o += wOf(t) + GAP; }
+    ext = Math.max(ext, o - GAP);
+  }
+  const CX0 = hand ? 40 - Math.min(...tree.map((t) => t.pos[0] - wOf(t) / 2)) : ext + 40;
+  const geo = (t) => {
+    const w = wOf(t), y = TOP + (maxRow - rowOf(t)) * RH + HDR;
+    if (t.pos) return { x: CX0 + t.pos[0] - w / 2, y, w, mir: !!t.mir };
+    if (!t.lay[0]) return { x: CX0 - w / 2, y, w, mir: false };
+    const [sd, o] = off[t.id];
+    return { x: sd > 0 ? CX0 + o : CX0 - o - w, y, w, mir: sd < 0 }; // à gauche, les rangs vont aussi vers l'extérieur (rang I près du tronc)
+  };
+  const boxX = (g, k) => (g.mir ? g.x + g.w - BW - (k - 1) * BS : g.x + (k - 1) * BS);
+  const pos = {};
+  let svg = '', nodes = '';
+  const closed = (t) => t.excl && rank(t.excl) > 0; // choix : l'autre sort a été pris
+  for (const t of tree) {
+    const g = geo(t);
+    pos[t.id] = g;
+    if (!visible(t)) continue; // pas encore atteignable : seul un pointillé signale la suite (voir plus bas)
+    const { x, y } = g;
+    const r = rank(t.id), off_ = closed(t), why = off_ ? 'fermé' : talCheck(t, tal, lvl, tree), can = !why && S.me.pts > 0;
+    const tag = t.base ? 'Acquis' : off_ ? 'Fermé' : t.choice && !r ? 'Au choix' : t.evo ? 'Évolution' : '';
+    // titre : sur une branche, limité à la largeur de la case + l'écart (le nom complet est dans l'info-bulle)
+    const side = t.pos ? t.pos[0] !== 0 : !!t.lay[0];
+    const hw = side ? g.w + GAP - 14 : 340;
+    nodes += `<div class="trow-h${off_ ? ' off' : ''}${t.evo ? ' evo' : ''}${t.choice ? ' alt' : ''}${side ? ' clip' : ''}" title="${esc(t.name)}" style="left:${g.mir ? x + g.w - hw : x}px;top:${y - HDR}px;width:${hw}px;${g.mir ? 'text-align:right' : ''}">${esc(t.name)} <small>${r}/${t.max}</small>${tag ? ` <i>${esc(tag)}</i>` : ''}</div>`;
     for (let k = 1; k <= t.max; k++) {
       const st = k <= r ? 'own' : k === r + 1 ? (can ? 'can' : 'next') : 'future';
-      const lockTxt = k === r + 1 && why && why !== 'max' ? `<br><b class="why">🔒 ${esc(why)}</b>` : k === r + 1 && !why && S.me.pts <= 0 ? '<br><b class="why">Aucun point disponible</b>' : '';
-      const bx = x + (k - 1) * BS;
-      right = Math.max(right, bx + BW);
-      const act = /^(l0|r0|[ab][123])$/.test(t.id); // sort actif (clic gauche/droit, touches 1 à 3)
-      nodes += `<div class="tal rbox ${st}${excl ? ' off' : ''}${t.evo ? ' evo' : ''}${t.alt ? ' alt' : ''}${swap ? ' swap' : ''}${both && equipped ? ' eq' : ''}${act ? ' act' : ''}" data-id="${t.id}" style="left:${bx}px;top:${y + HDR}px">` +
-        `<img src="assets/img/${t.icon || 'class_' + cls}.png" onerror="this.style.visibility='hidden'"><span class="rn">${t.max > 1 ? ROMAN[k - 1] : ''}</span>` +
+      const lockTxt = off_ ? `<br><b class="why">🔒 Choix fait : ${esc(nm(t.excl))}</b>` : k === r + 1 && why && why !== 'max' ? `<br><b class="why">🔒 ${esc(why)}</b>` : k === r + 1 && !why && S.me.pts <= 0 ? '<br><b class="why">Aucun point disponible</b>' : '';
+      const act = /^(l0|r[01]|[ab][123])$/.test(t.id); // sort actif (clic gauche/droit, touches 1 à 3)
+      nodes += `<div class="tal rbox ${st}${off_ ? ' off' : ''}${t.evo ? ' evo' : ''}${t.choice ? ' alt' : ''}${act ? ' act' : ''}"${t.excl && !r ? ' data-excl="1"' : ''} data-id="${t.id}" style="left:${boxX(g, k)}px;top:${y}px">` +
+        `<img src="assets/img/${t.icon || 'class_' + cls}.png" onerror="this.style.visibility='hidden'"><span class="rn">${t.max > 1 ? ROMAN[k - 1] : ''}</span>${act ? `<span class="tkey">${t.id === 'l0' ? 'G' : t.id[0] === 'r' ? 'D' : t.id[1]}</span>` : ''}` +
         `<div class="tdesc"><b>${esc(t.name)}${t.max > 1 ? ' ' + ROMAN[k - 1] : ''}</b><br>${esc(t.desc)}${lockTxt}</div></div>`;
     }
-    let ny = y + RH;
-    for (const c of kids(t.id)) {
-      const k = c.reqr || 1, bx = x + (k - 1) * BS + BW / 2, by = y + HDR + BW;
-      if (!visible(c) && !dual(c)) { // la suite reste cachée : petit pointillé sous la case d'où elle partira
-        svg += `<path class="stub" d="M${bx},${by + 2} L${bx},${by + 16}"/><circle class="stubdot" cx="${bx}" cy="${by + 21}" r="3.5"/>`;
-        continue;
-      }
-      const cx = bx + IND - 12, cy = ny + HDR + BW / 2;
-      const on = rank(t.id) >= k;
-      svg += `<path class="${on ? 'on' : ''}" marker-end="url(#${on ? 'tarrOn' : 'tarr'})" d="M${bx},${by} L${bx},${cy} L${cx - 7},${cy}"/>`;
-      ny = place(c, cx, ny);
-    }
-    return ny;
-  };
-  // trois colonnes (sans titres) : techniques et sorts de base · puissance puis cadence/vue · endurance
-  const cols = [['tech'], ['pow', 'cad'], ['end']];
-  let bottom = 0;
-  cols.forEach((secs, ci) => {
-    const x = X0 + ci * COLW;
-    let y = Y0;
-    for (const sec of secs) {
-      for (const t of tree.filter((q) => q.sec === sec)) y = place(t, x, y);
-      y += 40;
-    }
-    bottom = Math.max(bottom, y);
-  });
-  // flèches des autres prérequis (second parent possible, prérequis supplémentaire) : du prérequis vers le talent
-  for (const t of tree) {
-    const tp = pos[t.id];
-    if (!tp) continue;
-    const extra = [...reqList(t).slice(1).map((q) => [q, t.reqr || 1]), ...(t.need || []).map((q) => [q, 1])];
-    for (const [q, k] of extra) {
-      const sp = pos[q];
-      if (!sp) continue;
-      const bx = sp.x + (Math.min(k, tree.find((o) => o.id === q)?.max || 1) - 1) * BS;
-      const fwd = tp.x >= bx + BW - 10;
-      const sx = fwd ? bx + BW : bx, sy = sp.y + BW / 2, ex = fwd ? tp.x - 7 : tp.x + BW + 7, ey = tp.y + BW / 2;
-      const d = Math.max(50, Math.abs(ex - sx) / 2) * (fwd ? 1 : -1);
-      const on = rank(q) >= k;
-      svg += `<path class="x${on ? ' on' : ''}" marker-end="url(#${on ? 'tarrOn' : 'tarr'})" d="M${sx},${sy} C${sx + d},${sy} ${ex - d},${ey} ${ex},${ey}"/>`;
-    }
   }
-  TV.w = Math.max(right, X0 + 3 * COLW - 100) + 20; TV.h = bottom;
-  const defs = '<defs>' + [['tarr', 'rgba(160,200,210,.75)'], ['tarrOn', '#ffd34d']].map(([id, c]) =>
+  // liens : dans le tronc, vertical ; du tronc vers un choix, un coude par l'espace au-dessus du talent qui l'ouvre ;
+  // dans une branche, horizontal d'un talent au suivant. Chaque choix a son étage : aucun lien n'en croise un autre.
+  for (const t of tree) {
+    const q = reqList(t)[0];
+    if (!q || !pos[q]) continue;
+    const P = pos[q], C = pos[t.id], par = tree.find((o) => o.id === q), k = Math.min(t.reqr || 1, par?.max || 1);
+    const pbx = boxX(P, k);
+    if (!visible(t)) { // suite cachée : petit pointillé à partir de la case d'où elle partira
+      if (!visible(par)) continue;
+      if (rowOf(t) === rowOf(par)) { const sx = P.mir ? pbx - 4 : pbx + BW + 4, dx = P.mir ? -14 : 14; svg += `<path class="stub" d="M${sx},${P.y + BW / 2} L${sx + dx},${P.y + BW / 2}"/><circle class="stubdot" cx="${sx + dx * 1.4}" cy="${P.y + BW / 2}" r="3.5"/>`; }
+      else svg += `<path class="stub" d="M${pbx + BW / 2},${P.y - HDR - 2} L${pbx + BW / 2},${P.y - HDR - 14}"/><circle class="stubdot" cx="${pbx + BW / 2}" cy="${P.y - HDR - 19}" r="3.5"/>`;
+      continue;
+    }
+    let d;
+    if (t.pos && par.pos) { // arbre placé à la main : même rangée → horizontal ; case entièrement à gauche ou à droite → depuis
+      // le flanc ; sinon → du rang requis vers le haut. (Placement vérifié pour qu'aucun lien n'en croise un autre.)
+      const cb = boxX(C, 1) + BW / 2;
+      if (t.pos[1] === par.pos[1]) { const yy = C.y + BW / 2; d = C.x > P.x ? `M${pbx + BW},${yy} L${C.x - 7},${yy}` : `M${pbx},${yy} L${C.x + C.w + 7},${yy}`; }
+      else if (C.x + C.w < P.x) { const yy = P.y + BW / 2; d = `M${P.x},${yy} L${cb},${yy} L${cb},${C.y + BW + 7}`; }
+      else if (C.x > P.x + P.w) { const yy = P.y + BW / 2; d = `M${P.x + P.w},${yy} L${cb},${yy} L${cb},${C.y + BW + 7}`; }
+      else { const bx = pbx + BW / 2, my = C.y + BW + 12; d = `M${bx},${P.y} L${bx},${my} L${cb},${my} L${cb},${C.y + BW + 7}`; }
+    } else if (t.lay[1] === par.lay[1]) { // dans une branche : du rang requis vers la case suivante, à l'horizontale
+      const sx = P.mir ? pbx : pbx + BW, ex = C.mir ? C.x + C.w + 7 : C.x - 7, yy = C.y + BW / 2;
+      d = `M${sx},${yy} L${ex},${yy}`;
+    } else if (!par.lay[0] && t.lay[0]) { // du tronc vers un choix : part du flanc de la case du tronc, hors de la colonne du tronc
+      const sx = t.lay[0] < 0 ? P.x : P.x + P.w, yy = P.y + BW / 2, cb = boxX(C, 1) + BW / 2;
+      d = `M${sx},${yy} L${cb},${yy} L${cb},${C.y + BW + 7}`;
+    } else { // dans le tronc : coude juste sous la case suivante
+      const bx = pbx + BW / 2, by = P.y - HDR, cb = boxX(C, 1) + BW / 2, my = C.y + BW + 10;
+      d = `M${bx},${by} L${bx},${my} L${cb},${my} L${cb},${C.y + BW + 7}`;
+    }
+    const on = rank(q) >= k && !closed(t);
+    // pris : doré plein ; disponible (un point à placer) : flux lumineux animé ; ouvert mais sans point : doré pointillé
+    const st = !on ? '' : rank(t.id) > 0 ? 'on' : (S.me.pts > 0 && !talCheck(t, tal, lvl, tree)) ? 'avail' : 'open';
+    if (st === 'avail') svg += `<path class="glow" d="${d}"/>`;
+    svg += `<path class="under" d="${d}"/><path class="${st}${closed(t) ? ' off' : ''}" marker-end="url(#${st === 'avail' ? 'tarrAv' : on ? 'tarrOn' : 'tarr'})" d="${d}"/>`;
+  }
+  const right = hand ? CX0 + Math.max(...tree.map((t) => t.pos[0] + wOf(t) / 2)) + 40 : 2 * CX0, bottom = TOP + (maxRow + 1) * RH + 10;
+  TV.rootX = CX0; TV.rootY = TOP + maxRow * RH + HDR + BW; // bas du clic gauche (pied du tronc) : point de départ de la vue
+  TV.w = right; TV.h = bottom;
+  const defs = '<defs>' + [['tarr', 'rgba(160,200,210,.75)'], ['tarrOn', '#ffd34d'], ['tarrAv', '#b8ff6a']].map(([id, c]) =>
     `<marker id="${id}" viewBox="0 0 10 10" refX="2" refY="5" markerWidth="4" markerHeight="4" orient="auto" markerUnits="strokeWidth"><path d="M0,0 L10,5 L0,10 z" style="fill:${c};stroke:none"/></marker>`).join('') + '</defs>';
   const html = `<div class="tinner" style="width:${TV.w}px;height:${TV.h}px"><svg class="tlinks" width="${TV.w}" height="${TV.h}">${defs}${svg}</svg>${nodes}</div>` +
     '<div class="tzoom"><button data-z="1.2">＋</button><button data-z="0.83">－</button><button data-z="0">⟲</button></div>';
   const g = $('talGrid');
   if (html !== S.talHtml) { S.talHtml = html; g.innerHTML = html; if (talTip.style.display === 'block') showTalTip(g.querySelector('.rbox:hover')); }
+  if (!TV.fitted && S.talentsOpen) { TV.fitted = true; fitTalView(); return; } // premier affichage : vue de départ (zoom ×4, pied du tronc)
   applyTalView();
 }
-function fitTalView() { // vue d'ensemble : tout l'arbre tient dans la fenêtre (sans trop rétrécir)
+function fitTalView() { // vue de départ : zoom ×4 par rapport à l'arbre entier, centrée sur le pied du tronc (on monte en glissant)
   const g = $('talGrid'), W = g.clientWidth, H = g.clientHeight;
   if (!TV.w || !W) return;
-  TV.z = Math.max(0.55, Math.min(1.25, W / TV.w, H / Math.min(TV.h, 900)));
-  TV.x = Math.max(10, (W - TV.w * TV.z) / 2); TV.y = 10;
+  const whole = Math.min(W / TV.w, H / TV.h);
+  TV.z = Math.max(0.3, Math.min(3, whole * 4));
+  const rx = TV.rootX ?? TV.w / 2, ry = TV.rootY ?? TV.h;
+  TV.x = W / 2 - rx * TV.z; TV.y = H - 40 - ry * TV.z;
   applyTalView();
 }
 function zoomTal(f, cx, cy) {
-  const nz = Math.max(0.4, Math.min(2.2, TV.z * f));
+  const nz = Math.max(0.3, Math.min(3, TV.z * f));
   TV.x = cx - (cx - TV.x) * nz / TV.z; TV.y = cy - (cy - TV.y) * nz / TV.z; TV.z = nz;
   applyTalView();
 }
@@ -913,7 +946,7 @@ $('talGrid').addEventListener('pointerleave', endTalDrag);
 const THROWS = { gunner: [1, 520, 125], cryo: [1, 520, 140], pyro: [1, 480, 110], alchemist: [0, 520, 90] };
 function drawThrowMarker(now) {
   const cls = S.roster[S.you]?.cls, th = THROWS[cls], me = S.pred;
-  if (!th || !me || !S.me || S.rts || (th[0] === 1 && !S.me.tal.r0)) return;
+  if (!th || !me || !S.me || S.rts || (th[0] === 1 && !S.me.tal.r0 && !S.me.tal.r1)) return;
   const wm = screenToWorld(S.mouse.x, S.mouse.y), dx = wm.x - me.x, dy = wm.y - me.y, d = Math.hypot(dx, dy);
   const far = d > th[1], k = far ? th[1] / d : 1, tx = me.x + dx * k, ty = me.y + dy * k;
   ctx.save();
@@ -1113,7 +1146,7 @@ $('rts').addEventListener('pointerdown', (e) => {
 function toggleTalents(v = !S.talentsOpen) {
   S.talentsOpen = v;
   $('talents').classList.toggle('hidden', !v);
-  if (v) { renderTalents(); if (!TV.fitted) { TV.fitted = true; fitTalView(); } }
+  if (v) { renderTalents(); if (!TV.fitted && TV.rootX !== undefined) { TV.fitted = true; fitTalView(); } }
   else talTip.style.display = 'none';
 }
 
@@ -1673,10 +1706,11 @@ function render(now) {
     const pa = a.pm.get(p[0]) || p;
     let vx = lerp(pa[1], p[1], t), vy = lerp(pa[2], p[2], t), aim = lerpAng(pa[5], p[5], t);
     if (p[0] === S.you && S.pred) { vx = S.pred.x; vy = S.pred.y; const wm = screenToWorld(S.mouse.x, S.mouse.y); aim = Math.atan2(wm.y - vy, wm.x - vx); }
-    viewers.push({ id: p[0], x: vx, y: vy, aim, cone: p[6] === 0, high: !!(p[8] & 16), mul: p[0] === S.you ? sightMul() : 1 });
+    // tour posée sur une falaise : les deux hauteurs se cumulent (second bonus de vision)
+    viewers.push({ id: p[0], x: vx, y: vy, aim, cone: p[6] === 0, high: !!(p[8] & 16), mul: (p[0] === S.you ? sightMul() : 1) * (p[8] & 524288 ? HIGH_BONUS : 1) });
   }
   // soldats et gardes : en hauteur (tour de guet, falaise), ils voient plus loin et par-dessus les murs, et le Gérant aussi
-  for (const u of b.un || []) { const hi = !!(u[7] || u[9]); viewers.push({ id: 'u' + u[0], x: u[2], y: u[3], aim: 0, cone: false, high: hi, rad: hi ? 620 : 420 }); }
+  for (const u of b.un || []) { const hi = !!(u[7] || u[9]); viewers.push({ id: 'u' + u[0], x: u[2], y: u[3], aim: 0, cone: false, high: hi, rad: hi ? (u[9] >= 2 ? 620 * HIGH_BONUS : 620) : 420 }); }
   // vue stratégique du gérant : on voit aussi autour de toutes nos installations (labo, boutique, murailles, portes, tours de guet)
   if (S.rts) for (const v of rtsStaticViewers(m)) viewers.push(v);
   S.fog.visionMul = teamVision();
@@ -1702,6 +1736,19 @@ function render(now) {
     const [, k, x, y, r] = z;
     if (!inView(x, y, r)) continue;
     const pul = 1 + Math.sin(now / 200) * 0.03;
+    if (k === 'poison') { // poison (grenade, traînée toxique) : nappe verte et violette qui bouillonne, sans contour
+      const gp = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gp.addColorStop(0, 'rgba(140,255,90,.38)'); gp.addColorStop(0.65, 'rgba(120,60,170,.22)'); gp.addColorStop(1, 'rgba(120,60,170,0)');
+      ctx.fillStyle = gp; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, 0, 0, 7); ctx.fill();
+      for (let i = 0; i < 3; i++) { const t_ = (now / 900 + i / 3 + x * 0.01) % 1, ox_ = Math.sin(i * 2.1 + x) * r * 0.45, oy_ = Math.cos(i * 1.7 + y) * r * 0.3;
+        ctx.strokeStyle = `rgba(170,255,120,${0.6 * (1 - t_)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + ox_, y + oy_ - t_ * 14, 3 + t_ * 5, 0, 7); ctx.stroke(); }
+      continue;
+    }
+    if (k === 'adren') { // champ d'adrénaline : anneau orange qui suit le Biomédic
+      ctx.fillStyle = 'rgba(255,150,60,.08)'; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,160,70,.75)'; ctx.lineWidth = 3; ctx.setLineDash([16, 10]); ctx.lineDashOffset = now / 30; ctx.stroke(); ctx.setLineDash([]);
+      continue;
+    }
     const g = ctx.createRadialGradient(x, y, 0, x, y, r * pul);
     if (k === 'heal') { g.addColorStop(0, 'rgba(125,255,138,.35)'); g.addColorStop(1, 'rgba(125,255,138,.08)'); }
     else { g.addColorStop(0, 'rgba(190,240,255,.45)'); g.addColorStop(1, 'rgba(120,200,255,.12)'); }
@@ -2073,7 +2120,7 @@ function drawLarva(l, x, y, ang, now) {
   shadow(x, y + sz * 0.18, sz * 0.38, sz * 0.13);
   const speed = frozen ? 0 : slowed ? 0.5 : 1;
   A.ph = (A.ph || l[0]) + speed * 0.25 * (kind === 'mutant_brute' ? 0.6 : 1);
-  let filter = frozen ? 'hue-rotate(150deg) brightness(1.4) saturate(.6)' : slowed ? 'hue-rotate(160deg) saturate(.7)' : undefined;
+  let filter = frozen ? 'hue-rotate(150deg) brightness(1.4) saturate(.6)' : (l[6] & 64) ? 'hue-rotate(70deg) saturate(1.6) brightness(.9)' : slowed ? 'hue-rotate(160deg) saturate(.7)' : undefined; // gelée, empoisonnée, ralentie
   const hitAge = A.hit ? now - A.hit : 1e9;
   if (hitAge < 60) filter = 'brightness(0) invert(1)'; // flash blanc pur au moment du coup
   else if (hitAge < 110) filter = 'brightness(2.2) saturate(.3)';
@@ -2096,6 +2143,7 @@ function drawLarva(l, x, y, ang, now) {
     ctx.fillStyle = '#7dff8a'; ctx.font = '700 16px Fredoka, sans-serif'; ctx.textAlign = 'center'; ctx.fillText('🧬', x, y - sz * 0.62);
   }
   if (l[6] & 16) { ctx.strokeStyle = '#ffe14d'; ctx.lineWidth = 2; ctx.setLineDash([4, 4]); ctx.beginPath(); ctx.arc(x, y, sz * 0.55, 0, 7); ctx.stroke(); ctx.setLineDash([]); }
+  if (l[6] & 128) { ctx.strokeStyle = `rgba(176,112,255,${0.6 + Math.sin(now / 140) * 0.25})`; ctx.lineWidth = 2.5; ctx.setLineDash([3, 5]); ctx.beginPath(); ctx.arc(x, y, sz * 0.6, 0, 7); ctx.stroke(); ctx.setLineDash([]); } // malade (Épidémie)
   if (l[6] & 4) label('!', x, y - sz * 0.5 - Math.abs(Math.sin(now / 150)) * 4, '#ff5d5d', 16);
   // lueur des mutants
   if (kind === 'mutant_spitter' && A.atk && now - A.atk < 300) { ctx.fillStyle = 'rgba(166,255,60,.5)'; ctx.beginPath(); ctx.arc(x + Math.cos(ang) * sz * 0.45, y + Math.sin(ang) * sz * 0.45, 10, 0, 7); ctx.fill(); }
@@ -2318,6 +2366,7 @@ function drawPlayer(p, r, x, y, aim, now, ghost = false) {
     ctx.strokeStyle = `rgba(90,160,255,${0.6 + Math.sin(now / 160) * 0.2})`; ctx.lineWidth = 3;
     for (let k = 0; k < 6; k++) { const a0 = now / 600 + k * Math.PI / 3; ctx.beginPath(); ctx.arc(x, cy, R * 0.98, a0, a0 + 0.6); ctx.stroke(); }
   }
+  if (fl & 1048576) { ctx.fillStyle = `rgba(140,255,90,${0.18 + Math.sin(now / 110) * 0.08})`; ctx.strokeStyle = 'rgba(150,80,200,.8)'; ctx.lineWidth = 3; ctx.beginPath(); ctx.arc(x, cy, R, 0, 7); ctx.fill(); ctx.stroke(); } // traînée toxique : intouchable
   if (fl & 2048) { ctx.strokeStyle = `rgba(255,90,90,${0.5 + Math.sin(now / 150) * 0.2})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x, cy, R * 1.05, 0, 7); ctx.stroke(); }
   if (fl & 4096) { ctx.fillStyle = `rgba(255,220,120,${0.15 + Math.sin(now / 120) * 0.08})`; ctx.beginPath(); ctx.arc(x, cy, R, 0, 7); ctx.fill(); }
   if (fl & 1024) { ctx.strokeStyle = '#8a9aa8'; ctx.lineWidth = 4; ctx.beginPath(); ctx.ellipse(x, y, H * 0.45, H * 0.16, 0, 0, 7); ctx.stroke(); }
@@ -2465,7 +2514,7 @@ function drawFx(now, b) {
       // durée affichée via flags ; rien à dessiner ici
     } else if (f.k.startsWith('fx_')) {
       const kk = f.k.slice(3);
-      const col = { taunt: '#ff5d5d', groupheal: '#7dff8a', revive: '#7dff8a', revived: '#7dff8a', repair: '#ffd34d', build: '#ffb347', wall: '#bff4ff', dash: '#fff', respawn: '#4dd2ff', eat: '#ffd34d' }[kk] || '#fff';
+      const col = { taunt: '#ff5d5d', groupheal: '#7dff8a', epidemic: '#b070ff', revive: '#7dff8a', revived: '#7dff8a', repair: '#ffd34d', build: '#ffb347', wall: '#bff4ff', dash: '#fff', respawn: '#4dd2ff', eat: '#ffd34d' }[kk] || '#fff';
       const R = f.r || 80;
       ctx.globalAlpha = 1 - k; ctx.strokeStyle = col; ctx.lineWidth = 6 * (1 - k) + 1;
       ctx.beginPath(); ctx.arc(f.x, f.y, R * (0.2 + 0.8 * k), 0, 7); ctx.stroke();

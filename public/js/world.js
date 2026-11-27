@@ -26,7 +26,8 @@ export class World {
     this.G = G; // { ctx, IMG, drawSprite, shadow, hpBar, label }
     this.m = map;
     const ctx = G.ctx;
-    const pat = (n) => (G.IMG[n] ? ctx.createPattern(G.IMG[n], 'repeat') : null);
+    this.patImg = new Map(); // motif -> image source (pour caler le motif sur les faces des volumes)
+    const pat = (n) => { if (!G.IMG[n]) return null; const p = ctx.createPattern(G.IMG[n], 'repeat'); this.patImg.set(p, G.IMG[n]); return p; };
     this.P = {
       grass: pat('tile_grass'), sand: pat('tile_sand'), path: pat('tile_path'), water: pat('tile_water'),
       floor: pat('tile_floor'), stone: pat('tile_wallstone'), cliff: pat('tile_cliff'), hazard: this.hazardPattern(ctx),
@@ -117,12 +118,31 @@ export class World {
     for (const i of order) {
       const p = base[i], q = base[(i + 1) % 4];
       ctx.beginPath(); ctx.moveTo(p[0], p[1]); ctx.lineTo(q[0], q[1]); ctx.lineTo(q[0], q[1] - b.hgt); ctx.lineTo(p[0], p[1] - b.hgt); ctx.closePath();
-      for (const f of face) { ctx.fillStyle = f; ctx.fill(); }
+      // face verticale : le motif suit l'arête (joints alignés sur le haut et le bas du mur, et dans le sens du pan)
+      for (const f of face) this.fillAligned(f, [p[0], p[1] - b.hgt], q[0] - p[0], q[1] - p[1], 0, b.hgt);
     }
     ctx.beginPath(); base.forEach(([x, y], i) => (i ? ctx.lineTo(x, y - b.hgt) : ctx.moveTo(x, y - b.hgt))); ctx.closePath();
-    for (const f of top) { ctx.fillStyle = f; ctx.fill(); }
+    // dessus : motif dans le sens de la longueur, calé sur le bord
+    for (const f of top) this.fillAligned(f, [base[0][0], base[0][1] - b.hgt], base[1][0] - base[0][0], base[1][1] - base[0][1], base[3][0] - base[0][0], base[3][1] - base[0][1]);
     if (rim) { ctx.strokeStyle = rim; ctx.lineWidth = 2; ctx.stroke(); }
     ctx.globalAlpha = 1;
+  }
+
+  // remplit le chemin courant ; un motif de texture est calé sur la face : origine en o, axe u (longueur) et axe v
+  // (hauteur, vertical si vx = 0). Deux rangées de pierres dans la hauteur, un nombre entier de pierres dans la longueur.
+  fillAligned(f, o, ux, uy, vx, vy) {
+    const ctx = this.G.ctx, im = f instanceof CanvasPattern ? this.patImg.get(f) : null;
+    if (!im) { ctx.fillStyle = f; ctx.fill(); return; }
+    const L = Math.hypot(ux, uy) || 1, vl = vx ? Math.hypot(vx, vy) : vy;
+    if (vl < 2) { ctx.fillStyle = f; ctx.fill(); return; }
+    const B = 10, R = 2; // la tuile compte 10 × 10 pierres ; deux rangées de pierres dans la hauteur de la face
+    const sv = (vl * B) / (R * im.height);
+    const n = Math.max(1, Math.round(L / (im.width / B * sv))); // un nombre entier de pierres dans la longueur
+    const su = L / (n * im.width / B);
+    const vxu = vx ? vx / vl : 0, vyu = vx ? vy / vl : 1;
+    f.setTransform(new DOMMatrix([ux / L * su, uy / L * su, vxu * sv, vyu * sv, o[0], o[1]]));
+    ctx.fillStyle = f; ctx.fill();
+    f.setTransform(new DOMMatrix()); // les autres usages du motif gardent leur calage
   }
 
   // ------------------------------------------------------------------ bâtiment : murs raccordés
@@ -470,21 +490,22 @@ export class World {
 
   // passerelle de pierre entre les deux falaises du couloir, au-dessus du chemin (dessinée dans le repère du sol)
   drawOverpass(ov) {
-    const ctx = this.G.ctx, [a, b, c, d] = ov.poly, H = CLIFF_H;
-    // face avant (sud) avec une arche sombre : on devine le passage dessous
-    ctx.beginPath(); ctx.moveTo(d[0], d[1]); ctx.lineTo(c[0], c[1]); ctx.lineTo(c[0], c[1] + H); ctx.lineTo(d[0], d[1] + H); ctx.closePath();
-    ctx.fillStyle = this.P.stone || '#8a8378'; ctx.fill(); ctx.fillStyle = 'rgba(30,20,10,.32)'; ctx.fill();
-    const mx = (c[0] + d[0]) / 2, my = (c[1] + d[1]) / 2 + H, w = (c[0] - d[0]) * 0.34;
-    ctx.beginPath(); ctx.moveTo(mx - w, my); ctx.lineTo(mx - w, my - H * 0.42); ctx.ellipse(mx, my - H * 0.42, w, H * 0.42, 0, Math.PI, 0); ctx.lineTo(mx + w, my); ctx.closePath();
-    const g = ctx.createLinearGradient(0, my - H * 0.85, 0, my); g.addColorStop(0, 'rgba(10,8,6,.95)'); g.addColorStop(1, 'rgba(10,8,6,.55)');
-    ctx.fillStyle = g; ctx.fill();
+    const ctx = this.G.ctx, [a, b, c, d] = ov.poly, T = 14; // T : épaisseur du tablier
+    const poly = (pts, fill) => { ctx.beginPath(); pts.forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.fillStyle = fill; ctx.fill(); };
+    // ombre portée sur le fond du couloir, à droite du pont (soleil en haut à gauche)
+    poly([[b[0], b[1] + 30], [b[0] + 34, b[1] + 44], [c[0] + 34, c[1] - 4], [c[0], c[1]]], 'rgba(0,0,0,.28)');
+    // épaisseur du tablier, vue sur ses deux flancs (comme les bords nord-sud des falaises)
+    poly([a, d, [d[0] - 9, d[1] + T], [a[0] - 9, a[1] + T]], this.P.stone || '#8a8378');
+    poly([a, d, [d[0] - 9, d[1] + T], [a[0] - 9, a[1] + T]], 'rgba(255,240,210,.12)');
+    poly([b, c, [c[0] + 9, c[1] + T], [b[0] + 9, b[1] + T]], this.P.stone || '#8a8378');
+    poly([b, c, [c[0] + 9, c[1] + T], [b[0] + 9, b[1] + T]], 'rgba(20,12,5,.4)');
     // tablier
-    ctx.beginPath(); [a, b, c, d].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath();
-    ctx.fillStyle = this.P.stone || '#9a9386'; ctx.fill(); ctx.fillStyle = 'rgba(255,245,220,.12)'; ctx.fill();
+    poly([a, b, c, d], this.P.stone || '#9a9386');
+    poly([a, b, c, d], 'rgba(255,245,220,.12)');
     ctx.strokeStyle = 'rgba(40,30,20,.35)'; ctx.lineWidth = 1.5;
     for (let y = Math.min(a[1], b[1]) + 22; y < Math.max(c[1], d[1]) - 6; y += 22) { ctx.beginPath(); ctx.moveTo(a[0] + 4, y); ctx.lineTo(b[0] - 4, y); ctx.stroke(); } // dalles
-    ctx.strokeStyle = 'rgba(30,20,10,.7)'; ctx.lineWidth = 3;
-    ctx.beginPath(); [a, b, c, d].forEach(([x, y], i) => (i ? ctx.lineTo(x, y) : ctx.moveTo(x, y))); ctx.closePath(); ctx.stroke();
+    ctx.strokeStyle = 'rgba(30,20,10,.7)'; ctx.lineWidth = 3; // arêtes des deux flancs (le tablier rejoint les falaises au nord et au sud)
+    ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(d[0], d[1]); ctx.moveTo(b[0], b[1]); ctx.lineTo(c[0], c[1]); ctx.stroke();
   }
 
   woodPattern() {

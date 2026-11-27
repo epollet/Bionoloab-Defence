@@ -137,6 +137,18 @@ h2 { margin: 0 0 8px; }
 .tlinks { position: absolute; left: 0; top: 0; pointer-events: none; }
 .tlinks path { fill: none; stroke: rgba(160,200,210,.35); stroke-width: 4; stroke-dasharray: 8 6; }
 .tlinks path.on { stroke: #ffd34d; stroke-dasharray: none; }
+.tlinks path.open { stroke: rgba(255,211,77,.7); stroke-dasharray: 10 6; }
+.tlinks path.avail { stroke: #b8ff6a; stroke-width: 5; stroke-dasharray: 14 8; animation: tFlow .7s linear infinite; }
+.tlinks path.glow { stroke: rgba(184,255,106,.35); stroke-width: 16; stroke-dasharray: none; stroke-linecap: round; stroke-linejoin: round; animation: tGlow 1.4s ease-in-out infinite; }
+@keyframes tFlow { to { stroke-dashoffset: -22; } }
+@keyframes tGlow { 50% { stroke: rgba(184,255,106,.12); } }
+#talConfirm { position: fixed; inset: 0; z-index: 200; display: none; align-items: center; justify-content: center; background: rgba(0,0,0,.55); }
+#talConfirm .tcbox { background: #14202a; border: 2px solid #c78bff; border-radius: 14px; padding: 18px 22px; max-width: 360px; color: #dfe; text-align: center; box-shadow: 0 0 30px rgba(199,139,255,.35); }
+#talConfirm .tcbox b { font-size: 20px; color: #e2c6ff; }
+#talConfirm .tcbox p { margin: 10px 0 16px; line-height: 1.4; }
+#talConfirm .tcbtn { display: flex; gap: 12px; justify-content: center; }
+#talConfirm button { padding: 8px 18px; border-radius: 8px; border: 1px solid #c78bff; background: #2a1840; color: #f0e2ff; font-weight: 700; cursor: pointer; }
+#talConfirm button[data-c="0"] { border-color: #6a7a86; background: #1c2a34; color: #cfe; }
 .thead { position: absolute; top: 4px; font-weight: 700; color: #9fe0ff; letter-spacing: 1px; text-transform: uppercase; font-size: 13px; border-bottom: 2px solid rgba(159,224,255,.3); padding-bottom: 4px; }
 .tnode { position: absolute; width: 140px; height: 84px; display: flex; flex-direction: column; align-items: center; justify-content: flex-start; padding: 6px 4px; gap: 2px;
   background: rgba(10,30,38,.95); border: 2px solid rgba(160,200,210,.25); border-radius: 14px; cursor: default; animation: tIn .25s ease-out; }
@@ -287,15 +299,15 @@ h2 { margin: 0 0 8px; }
 .rbox img { width: 30px; height: 30px; object-fit: contain; }
 .rbox .rn { position: absolute; bottom: 1px; right: 4px; font-size: 10px; font-weight: 700; color: #cfe; text-shadow: 0 1px 2px #000; }
 .rbox.own { border-color: #ffd34d; background: linear-gradient(#a8851c, #6a520e); }
-.rbox.can { border-color: #ffd34d; border-style: dashed; box-shadow: 0 0 12px rgba(255,211,77,.55); cursor: pointer; animation: tIn .25s ease-out, tPulse 1.6s ease-in-out infinite; }
-.rbox.can:hover { background: rgba(60,50,10,.95); }
+.rbox.can { border-color: #b8ff6a; border-style: solid; border-width: 3px; background: rgba(40,70,20,.92); box-shadow: 0 0 16px rgba(184,255,106,.7); cursor: pointer; animation: tIn .25s ease-out, tPulse 1.6s ease-in-out infinite; }
+.rbox.can:hover { background: rgba(70,110,30,.95); }
 .rbox.next { opacity: .75; }
 .rbox.future { opacity: .35; filter: grayscale(.7); }
 .rbox.off { opacity: .35; filter: grayscale(1); }
 .rbox.alt { border-style: dashed; }
 .rbox.alt.own { border-style: solid; border-color: #c78bff; background: rgba(50,25,80,.95); }
 .rbox.evo.own { box-shadow: 0 0 10px rgba(255,211,77,.5); }
-@keyframes tPulse { 50% { box-shadow: 0 0 20px rgba(255,211,77,.85); } }
+@keyframes tPulse { 50% { box-shadow: 0 0 28px rgba(184,255,106,1); transform: scale(1.06); } }
 .rbox .tdesc { display: none; position: absolute; top: 56px; left: 50%; transform: translateX(-50%); width: 230px; background: #000e; color: #dfe; font-size: 12px; padding: 6px 8px; border-radius: 8px; z-index: 6; text-align: left; line-height: 1.35; }
 .rbox:hover .tdesc { display: block; }
 .rbox .tdesc .why { color: #ffb3b3; }
@@ -307,7 +319,7 @@ h2 { margin: 0 0 8px; }
 .ulink.stub::after { display: none; }
 
 /* ---------- arbre de talents v3 : grand, déplaçable et zoomable ---------- */
-#talents .modal-box { width: 96vw; height: 92vh; max-width: none; display: flex; flex-direction: column; padding: 14px 18px; }
+#talents .modal-box { width: 100vw; height: 100vh; max-width: none; max-height: none; border-radius: 0; display: flex; flex-direction: column; padding: 14px 18px; box-sizing: border-box; } /* plein écran */
 #talents .modal-box h2 { margin: 0 0 4px; }
 #talents .tal-desc { margin: 0 0 6px; }
 #talGrid { flex: 1; position: relative; overflow: hidden; width: auto !important; height: auto !important; margin: 4px 0 0; border-radius: 12px;
@@ -321,6 +333,7 @@ h2 { margin: 0 0 8px; }
 .rbox { width: 66px; height: 66px; border-radius: 12px; }
 .rbox img { width: 42px; height: 42px; pointer-events: none; }
 .rbox .rn { font-size: 12px; }
+.rbox .tkey { position: absolute; bottom: 2px; right: 3px; min-width: 16px; height: 16px; padding: 0 3px; box-sizing: border-box; border-radius: 4px; background: #1a1026; border: 1px solid #c78bff; color: #f0e2ff; font-size: 11px; font-weight: 800; line-height: 14px; text-align: center; pointer-events: none; }
 .rbox .tdesc { top: 72px; width: 300px; font-size: 14px; }
 .tzoom { position: absolute; right: 10px; top: 10px; display: flex; flex-direction: column; gap: 6px; z-index: 8; }
 .tzoom button { width: 36px; height: 36px; border-radius: 10px; border: 1px solid rgba(159,224,255,.5); background: rgba(10,30,38,.9); color: #dff; font-size: 18px; cursor: pointer; }
@@ -367,3 +380,7 @@ h2 { margin: 0 0 8px; }
 .adm-cls label.l20::after { content: '20'; position: absolute; right: -3px; bottom: -4px; font: 700 9px Fredoka, sans-serif; color: #1a1a1a; background: #ffd34d; border-radius: 6px; padding: 0 3px; }
 .adm-cls input { position: absolute; opacity: 0; width: 100%; height: 100%; margin: 0; cursor: pointer; }
 .adm-reset { background: rgba(255,93,93,.15); color: #ff9a9a; border: 1px solid rgba(255,93,93,.4); border-radius: 8px; padding: 4px 10px; cursor: pointer; font: 600 12px Fredoka, sans-serif; }
+
+/* arbre de talents : contour sombre sous chaque lien, pour lire les croisements */
+.tlinks path.under { stroke: rgba(5,12,16,.9); stroke-width: 7; fill: none; stroke-dasharray: none; }
+.trow-h.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }

@@ -81,6 +81,19 @@ SHOP_ITEMS = [
     {"id": "vision", "name": "Longue-vue", "desc": "+15% de portée de vue pour toute l'équipe par niveau", "cost": [120, 240, 400]},
     {"id": "mercs", "name": "Mercenaire", "desc": "Un allié IA rejoint l'équipe, avance sur le chemin et combat avec vous", "cost": [500, 700, 900, 1100, 1300, 1500]},
 ]
+
+def ai_swap(tid, alt, tree):
+    """mercenaire : remplace un talent du premier sort d'une touche par celui du second, si le tirage l'a choisi
+    (et si la classe a bien un second sort pour cette touche)"""
+    out = tid
+    if len(tid) >= 2 and tid[0] == "a" and tid[1] in "123" and alt.get(tid[1]):
+        out = "b" + tid[1:]
+    elif alt.get("R"):
+        out = {"r0": "r1", "r0p": "r1p", "r0m": "r1m", "evoR": "r1m"}.get(tid, tid)
+    return out if out in tree else tid
+
+
+AI_UPGRADES = ["a1p", "a2p", "a3p", "r0p", "l0p", "r0m", "a1m", "a2m", "a3m", "evoR", "crit", "armor", "healp", "slowp", "turrets", "evoL"]  # mercenaires : rangs suivants, dans cet ordre
 MERC_NAMES = ["Mercenaire Bruno", "Mercenaire Lina", "Mercenaire Igor", "Mercenaire Zoé", "Mercenaire Hugo", "Mercenaire Nora"]
 MERC_CLASSES = ["tank", "gunner", "healer", "engineer", "cryo", "healer"]
 
@@ -237,9 +250,9 @@ CLASSES = {
 
 # cooldowns (s) : lmb, rmb, a1, a2, a3
 COOLDOWNS = {
-    "gunner":   [0.18, 6, 18, 6, 12],
+    "gunner":   [0.18, 6, 18, 6, 16],
     "tank":     [0.55, 10, 14, 9, 16],
-    "healer":   [0.30, 12, 20, 12, 45],
+    "healer":   [0.30, 12, 12, 20, 45],
     "cryo":     [0.12, 2.5, 14, 16, 24],
     "engineer": [0.22, 8, 12, 4, 25],
     "bioreactor": [0.65, 8, 6, 16, 30],
@@ -261,11 +274,11 @@ COMMON_TALENTS = [
 ]
 CLASS_TALENTS = {
     "gunner": [("Rafale", "Cadence de tir x2.5 pendant 4 s"), ("Roulade", "Esquive rapide dans la direction de déplacement"),
-               ("Tir perçant", "Projectile massif qui traverse tout"), ("crit", "Coups critiques", "+8% de chance de critique (x2) par rang")],
+               ("Tir en éventail", "Pendant 6 s, chaque tir du clic gauche part en 2 balles en cône"), ("crit", "Coups critiques", "+8% de chance de critique (x2) par rang")],
     "tank": [("Provocation", "Les larves proches vous attaquent pendant 4 s"), ("Charge", "Fonce et percute les larves"),
              ("Séisme", "Onde de choc qui étourdit"), ("armor", "Blindage", "+6% de réduction de dégâts par rang")],
-    "healer": [("Soin de groupe", "Soigne 35% des PV des alliés proches"), ("Bulle", "Bouclier absorbant sur l'allié visé"),
-               ("Défibrillateur", "Relève instantanément les alliés à terre"), ("healp", "Thérapie", "+15% de soins par rang")],
+    "healer": [("Bulle", "Bouclier absorbant sur l'allié visé"), ("Soin de groupe", "Impulsion circulaire autour de vous : soigne 35 % des PV des alliés touchés"),
+               ("Ange gardien", "Relève à 50 % de ses PV l'allié à terre le plus proche du curseur"), ("healp", "Thérapie", "+15% de soins par rang")],
     "cryo": [("Gel", "Gèle toutes les larves dans la zone"), ("Mur de glace", "Mur qui bloque les larves"),
              ("Blizzard", "Tempête de glace qui ralentit et blesse"), ("slowp", "Hypothermie", "+20% durée des ralentissements par rang")],
     "engineer": [("Réparation", "Répare portes, tourelles et labo"), ("Mine", "Pose une mine de proximité"),
@@ -347,8 +360,8 @@ BASE_DESC = {
     "manager": ("Tir simple (9 dégâts).",
                 "Tous vos soldats viennent vers vous. Recharge 6 s."),
 }
-ICONS = {"gunner": ["icon_burst", "icon_dash", "icon_burst"], "tank": ["icon_taunt", "icon_dash", "icon_slam"],
-         "healer": ["icon_heal", "icon_bubble", "icon_revive"], "cryo": ["icon_freeze", "icon_icewall", "icon_blizzard"],
+ICONS = {"gunner": ["icon_burst", "icon_dash", "icon_fanfire"], "tank": ["icon_taunt", "icon_dash", "icon_slam"],
+         "healer": ["icon_bubble", "icon_heal", "icon_revive"], "cryo": ["icon_freeze", "icon_icewall", "icon_blizzard"],
          "engineer": ["icon_repair", "icon_mine", "icon_turret"],
          "bioreactor": ["icon_purge", "icon_anchor", "icon_reactor"], "pyro": ["icon_barrel", "icon_jet", "icon_fireworks"],
          "alchemist": ["icon_catalyst", "icon_distill", "icon_magnum"], "geneticist": ["icon_mutation", "icon_pheromone", "icon_clone"],
@@ -363,14 +376,14 @@ ICON_RMB = {"gunner": "icon_grenade", "tank": "icon_shield", "healer": "icon_hea
 # (nom, description, icône, recharge, talent parent, rang requis du parent)
 ALT_SKILLS = {
     "gunner": [("Balles incendiaires", "pendant 6 s, chaque balle enflamme le sol sous la larve touchée.", "icon_incendiary", 18, "aspd", 2),
-               ("Stimulant", "4 s de vitesse et de cadence accrues ; rend 15 % de vos PV.", "icon_stim", 9, "spd", 2),
-               ("Barrage de mortier", "5 obus retombent autour du curseur.", "icon_mortar", 14, "pow", 4)],
+               ("Repli tactique", "bond en arrière (à l'opposé de la visée) en lâchant une grenade là où vous étiez (40 dégâts).", "icon_retreat", 9, "spd", 2),
+               ("Munitions explosives", "pendant 6 s, chaque balle du clic gauche explose à l'impact (rayon 60, la moitié des dégâts autour).", "icon_explosive", 18, "pow", 4)],
     "tank": [("Cri de ralliement", "bouclier absorbant pour vous et les alliés proches pendant 5 s.", "icon_rallycry", 16, "vit", 2),
              ("Grappin à vapeur", "attire vers vous les larves devant vous, les blesse et les ralentit.", "icon_hook", 9, "spd", 2),
              ("Fournaise", "4 s de vapeur tourbillonnante autour de vous : blesse, repousse et détruit les projectiles.", "icon_furnace", 18, "armor", 2)],
-    "healer": [("Transfusion", "soigne instantanément l'allié visé de 55 % de ses PV.", "icon_transfusion", 14, "vit", 3),
-               ("Coup de fouet", "5 s de vitesse et de cadence accrues pour les alliés proches.", "icon_whip", 16, "cdr", 2),
-               ("Ange gardien", "8 s pendant lesquelles les alliés proches ne peuvent pas tomber ; relève à 25 % ceux qui sont à terre.", "icon_angel", 50, "healp", 2)],
+    "healer": [("Traînée toxique", "pendant 5 s, vous laissez derrière vous une traînée de poison ; vous êtes intouchable mais ne pouvez rien faire d'autre que vous déplacer.", "icon_toxictrail", 16, "vit", 3),
+               ("Champ d'adrénaline", "zone autour de vous pendant 15 s : les alliés à l'intérieur (vous compris) font +15 % de dégâts et tirent 15 % plus vite.", "icon_adrenfield", 30, "cdr", 2),
+               ("Épidémie", "pulsation large autour de vous : les larves touchées tombent malades 3 s (léger poison). Une larve malade qui meurt explose et rend malades celles qui l'entourent.", "icon_epidemic", 20, "precis", 3)],
     "cryo": [("Stalagmites", "une ligne de pics de glace jaillit vers le curseur : blesse et étourdit.", "icon_stalagmite", 12, "pow", 3),
              ("Glissade", "glisse sur la glace : esquive rapide qui ralentit les larves au départ et à l'arrivée.", "icon_slide", 7, "spd", 2),
              ("Comète de glace", "une énorme comète s'écrase au curseur après 1 s : dégâts massifs et gel.", "icon_comet", 24, "slowp", 2)],
@@ -378,14 +391,25 @@ ALT_SKILLS = {
                  ("Charge de démolition", "bombe lancée au curseur qui explose après un court délai (dégâts doublés contre les tours).", "icon_demolition", 10, "pow", 2),
                  ("Méga-tourelle", "tourelle lourde temporaire (12 s) qui tire très vite.", "icon_megaturret", 28, "turrets", 2)],
 }
+# clic droit au choix (classes de départ) : (nom, description, icône, recharge)
+ALT_RMB = {
+    "gunner": ("Fusil à pompe", "7 plombs en éventail à courte portée (11 dégâts chacun) ; chaque plomb traverse une larve et en touche une autre. Recharge 4 s.", "icon_shotgun", 4),
+    "tank": ("Coup de bouclier", "frappe en cône (45 dégâts) qui repousse loin et étourdit 1,2 s ; dissipe les crachats. Recharge 7 s.", "icon_shieldbash", 7),
+    "healer": ("Grenade de poison", "lancée au curseur : empoisonne les larves touchées (dégâts pendant 4 s) et les ralentit ; laisse un nuage toxique 3 s. Recharge 7 s.", "icon_poisonnade", 7),
+    "cryo": ("Lance de glace", "traverse 4 larves (34 dégâts) et les ralentit fortement 1,5 s. Recharge 4 s.", "icon_icelance", 4),
+    "engineer": ("Grenade à clous", "explose au curseur (30 dégâts) et projette 14 clous tout autour (12 dégâts). Recharge 7 s.", "icon_nailbomb", 7),
+}
 SECTIONS = [("tech", "Techniques"), ("pow", "Puissance"), ("end", "Endurance"), ("cad", "Cadence, recharge & vue")]
 
 
 # améliorations des compétences (rangs I / II / III) : ce que fait concrètement chaque « + » (valeurs cumulées)
 UPG_DESC = {
-    "gunner": ["Durée de la rafale : 4 s → 5 / 6 / 7 s.", "Vitesse (donc distance) de la roulade : +10 / 20 / 30 %.", "Dégâts du tir perçant : +25 / 50 / 75 %."],
+    "gunner": ["Durée de la rafale : 4 s → 5 / 6 / 7 s.", "Vitesse (donc distance) de la roulade : +10 / 20 / 30 %.",
+               "Éventail : cône 24° → 17 / 10 / 6° (de plus en plus droit) ; au rang III, 4 balles au lieu de 2."],
     "tank": ["Durée de la provocation : 4 s → 5 / 6 / 7 s, rayon +12 / 22 / 32 %.", "Dégâts de la charge : +25 / 50 / 75 %.", "Dégâts du séisme : +25 / 50 / 75 %, rayon +10 / 20 / 30 %."],
-    "healer": ["Soin de groupe : 35 % des PV → 44 / 53 / 61 %.", "Bouclier de la bulle : 80 → 100 / 120 / 140 points (× puissance de soin).", "Rayon du défibrillateur : 450 → 503 / 551 / 595 px."],
+    "healer": ["Bouclier de la bulle : 80 → 100 / 120 / 140 points (× puissance de soin).",
+               "Soin de groupe : 35 % des PV → 44 / 53 / 61 % par impulsion, rayon 380 → 418 / 456 / 494 px.",
+               "Ange gardien : relève à 50 % des PV → 60 / 70 / 80 %."],
     "cryo": ["Durée du gel : 2,5 s → 3,1 / 3,8 / 4,4 s, rayon +10 / 20 / 30 %.", "Mur de glace : solidité +25 / 50 / 75 %, durée 7 s → 8,8 / 10,5 / 12,3 s, longueur +15 / 30 / 45 %.", "Blizzard : dégâts +25 / 50 / 75 %, durée 6 s → 6,7 / 7,3 / 7,9 s."],
     "engineer": ["Réparation : 260 → 325 / 390 / 455 PV (× puissance).", "Dégâts de la mine : +25 / 50 / 75 %.", "Durée de la surcharge des tourelles : 6 s → 7,5 / 9 / 10,5 s."],
     "bioreactor": ["Dégâts de la purge : +25 / 50 / 75 %.", "Durée de l'ancrage : 5 s → 5,6 / 6,1 / 6,6 s.", "Durée du cœur de réacteur : 6 s → 6,7 / 7,3 / 7,9 s."],
@@ -397,72 +421,240 @@ UPG_DESC = {
     "manager": ["Réduction de coût et de temps : 15 % → 19 / 23 / 26 %.", "Dégâts des cryo-soldats : +25 / 50 / 75 %.", "Soins des infirmiers : +25 / 50 / 75 %."],
 }
 ALT_UPG_DESC = {
-    "gunner": ["Durée des balles incendiaires : 6 s → 6,7 / 7,3 / 7,9 s.", "Stimulant : durée 4 s → 4,5 / 4,9 / 5,3 s, soin 15 % → 19 / 23 / 26 % des PV.", "Dégâts des obus : +25 / 50 / 75 %."],
+    "gunner": ["Durée des balles incendiaires : 6 s → 6,7 / 7,3 / 7,9 s.", "Repli tactique : distance +10 / 20 / 30 %, dégâts de la grenade +25 / 50 / 75 %.",
+               "Munitions explosives : rayon 60 → 69 / 78 / 87, dégâts autour +25 / 50 / 75 %."],
     "tank": ["Bouclier du cri : 70 → 88 / 105 / 123 points (+4 % par niveau).", "Dégâts du grappin : +25 / 50 / 75 %.", "Fournaise : dégâts +25 / 50 / 75 %, durée 4 s → 4,5 / 4,9 / 5,3 s."],
-    "healer": ["Transfusion : 55 % des PV → 69 / 83 / 96 %.", "Durée du coup de fouet : 5 s → 5,6 / 6,1 / 6,6 s.", "Rayon de l'ange gardien : 450 → 503 / 551 / 595 px."],
+    "healer": ["Traînée toxique : dégâts +25 / 50 / 75 %, durée 5 s → 6 / 7 / 8 s.", "Champ d'adrénaline : bonus de dégâts et de cadence 15 % → 19 / 23 / 26 %.",
+               "Explosion d'une larve malade : rayon 110 → 127 / 143 / 160 px, dégâts +25 / 50 / 75 %."],
     "cryo": ["Dégâts des stalagmites : +25 / 50 / 75 %.", "Vitesse (donc distance) de la glissade : +10 / 20 / 30 %.", "Dégâts de la comète : +25 / 50 / 75 %."],
     "engineer": ["Barricade : solidité +25 / 50 / 75 %, durée 14 s → 15,7 / 17,1 / 18,5 s.", "Dégâts de la charge de démolition : +25 / 50 / 75 %.", "Méga-tourelle : PV et dégâts +25 / 50 / 75 %."],
 }
 
 
+# haut du tronc (après le passif de classe) : trois étages propres au Gunner, trois étages communs aux autres classes
+TRUNK_TOP = {
+    "gunner": [("perfo", "Balles perforantes", 2, "Les balles du clic gauche traversent une larve de plus par rang.", "icon_burst"),
+               ("ricochet", "Ricochet", 3, "Par rang : 12 % de chances qu'une balle qui touche rebondisse vers une autre larve proche (70 % des dégâts).", "icon_incendiary"),
+               ("autoaim", "Autociblage", 3, "Le tir du clic gauche se cale sur la larve la plus proche de la visée, dans un cône de 6° par rang.", "icon_mark")],
+}
+TRUNK_TOP_DEFAULT = [("robust", "Robustesse", 3, "−4 % de dégâts subis par rang.", "icon_shield"),
+                     ("regen", "Récupération", 3, "Après 4 s sans être touché, regagne 0,5 % de ses PV par seconde et par rang.", "icon_heal"),
+                     ("precis", "Précision", 3, "+4 % de dégâts du clic gauche par rang.", "icon_st_pow")]
+
+
+# Gunner : arbre fait à la main (id: rangs, x du centre en px, étage, rangs rangés de droite à gauche).
+# Le placement est vérifié pour qu'aucun lien ne croise un autre ni ne traverse une case.
+GUNNER_LAYOUT = {
+    "l0": (0, 0, False), "l0p": (0, 1, True), "pow": (0, 2, False),
+    "r1": (430, 2, False), "r1p": (650, 2, False), "r1m": (990, 2, False),
+    "vit": (1480, 3, False), "sight": (1380, 4, True), "spd": (1640, 4, False),
+    "r0": (-300, 3, True), "r0p": (-520, 3, True), "r0m": (-790, 3, True), "evoR": (-1130, 3, True),
+    "aspd": (0, 3, True), "cdr": (250, 4, False),
+    "a1": (-200, 4, True), "a1p": (-420, 4, True), "a1m": (-690, 4, True),
+    "b1": (500, 4, False), "b1p": (720, 4, False), "b1m": (990, 4, False),
+    "crit": (0, 5, False), "perfo": (-34, 6, False), "evoL": (330, 6, False),
+    "a2": (-260, 6, True), "a2p": (-480, 6, True), "a2m": (-750, 6, True),
+    "b2": (640, 6, False), "b2p": (860, 6, False), "b2m": (1130, 6, False),
+    "ricochet": (0, 7, False), "autoaim": (0, 8, False),
+    "a3": (-200, 9, True), "a3p": (-420, 9, True), "a3m": (-690, 9, True),
+    "b3": (200, 9, False), "b3p": (420, 9, False), "b3m": (690, 9, False),
+}
+# prérequis du Gunner : talent -> (parent, rang du parent)
+GUNNER_REQ = {
+    "l0p": ("l0", 1), "pow": ("l0p", 2), "vit": ("l0p", 1), "r1": ("l0p", 1),
+    "sight": ("vit", 1), "spd": ("vit", 3), "aspd": ("pow", 1), "r0": ("pow", 3),
+    "cdr": ("aspd", 1), "crit": ("aspd", 3), "a1": ("aspd", 1), "b1": ("aspd", 1),
+    "perfo": ("crit", 1), "evoL": ("crit", 2), "a2": ("crit", 2), "b2": ("crit", 2),
+    "ricochet": ("perfo", 2), "autoaim": ("ricochet", 2), "a3": ("autoaim", 2), "b3": ("autoaim", 2),
+}
+
+
+# Rempart : côté défensif au centre (Vitalité, Blindage, Robustesse, Parade, Charge, Séisme), côté offensif en colonne à droite
+# (Coup de vapeur +, Puissance, Cadence, Célérité, Coups critiques, Coups dévastateurs, Onde de choc).
+TANK_LAYOUT = {
+    "l0": (0, 0, False), "vit": (0, 1, False), "armor": (0, 2, False), "robust": (0, 3, False), "parry": (0, 4, True),
+    "r0": (-400, 1, True), "r0p": (-620, 1, True), "r0m": (-890, 1, True), "evoR": (-1230, 1, True),
+    "a1": (-240, 3, True), "a1p": (-460, 3, True), "a1m": (-730, 3, True),
+    "b1": (400, 3, False), "b1p": (620, 3, False), "b1m": (890, 3, False),
+    "a3": (-240, 5, True), "a3p": (-460, 5, True), "a3m": (-730, 5, True),
+    "a2": (240, 4, False), "a2p": (460, 4, False), "a2m": (730, 4, False),
+    "l0p": (1500, 1, False), "r1": (1200, 1, True), "r1p": (980, 1, True), "r1m": (640, 1, True),
+    "sight": (1800, 1, False), "spd": (2080, 1, False),
+    "pow": (1500, 2, False), "aspd": (1500, 3, False), "cdr": (1150, 3, True), "crit": (1500, 4, False),
+    "critm": (1500, 5, False), "evoL": (1500, 6, False),
+    "b3": (1500, 7, False), "b3p": (1500, 8, False), "b3m": (1500, 9, False),
+    "b2": (2150, 5, False), "b2p": (2150, 6, False), "b2m": (2150, 7, False),
+}
+TANK_REQ = {
+    "vit": ("l0", 1), "l0p": ("l0", 1), "armor": ("vit", 3), "robust": ("armor", 3), "parry": ("robust", 3),
+    "r0": ("vit", 1), "r1": ("l0p", 1), "a1": ("armor", 1), "b1": ("armor", 1), "a3": ("parry", 4), "b3": ("evoL", 3),
+    "pow": ("l0p", 2), "aspd": ("pow", 1), "cdr": ("aspd", 1), "crit": ("aspd", 3), "critm": ("crit", 3), "evoL": ("critm", 1),
+    "a2": ("robust", 3), "b2": ("crit", 2), "sight": ("l0p", 3), "spd": ("sight", 3),
+}
+TANK_EXTRA = [
+    {"id": "parry", "name": "Parade", "max": 4, "desc": "Par rang : 3 % de chances d'annuler entièrement un coup (morsure, crachat, obus).", "icon": "icon_shield"},
+    {"id": "crit", "name": "Coups critiques", "max": 3, "desc": "Par rang : +8 % de chances qu'un coup fasse un critique (dégâts ×2).", "icon": "icon_st_pow"},
+    {"id": "critm", "name": "Coups dévastateurs", "max": 3, "desc": "Multiplicateur des coups critiques : ×2 → ×2,25 / ×2,5 / ×2,75.", "icon": "icon_slam"},
+]
+
+
+# Biomédic : soins et protection au centre (Vitalité, Thérapie, Récupération, Robustesse, Célérité ; Zone de soin,
+# Bulle, Soin de groupe, Ange gardien), offensif en colonne à droite (Puissance, Cadence, Précision ; Grenade de poison,
+# Traînée toxique, Champ d'adrénaline, Sérum ricochet, Épidémie).
+HEALER_LAYOUT = {
+    "l0": (0, 0, False), "vit": (0, 1, False), "healp": (0, 2, False), "regen": (0, 3, False), "robust": (0, 4, False), "cdr": (0, 5, True),
+    "r0": (-400, 1, True), "r0p": (-620, 1, True), "r0m": (-890, 1, True), "evoR": (-1230, 1, True),
+    "a1": (-240, 3, True), "a1p": (-460, 3, True), "a1m": (-730, 3, True),
+    "b1": (400, 3, False), "b1p": (620, 3, False), "b1m": (890, 3, False),
+    "a2": (240, 4, False), "a2p": (460, 4, False), "a2m": (730, 4, False),
+    "a3": (-240, 6, True), "a3p": (-460, 6, True), "a3m": (-730, 6, True),
+    "l0p": (1500, 1, False), "r1": (1200, 1, True), "r1p": (980, 1, True), "r1m": (640, 1, True),
+    "sight": (1800, 1, False), "spd": (2080, 1, False),
+    "pow": (1500, 2, False), "aspd": (1500, 3, False), "precis": (1500, 4, False), "evoL": (1500, 5, False),
+    "b2": (2150, 5, False), "b2p": (2150, 6, False), "b2m": (2150, 7, False),
+    "b3": (1500, 6, False), "b3p": (1500, 7, False), "b3m": (1500, 8, False),
+}
+HEALER_REQ = {
+    "vit": ("l0", 1), "l0p": ("l0", 1), "healp": ("vit", 3), "regen": ("healp", 2), "robust": ("regen", 3), "cdr": ("robust", 2),
+    "r0": ("vit", 1), "r1": ("l0p", 1), "a1": ("healp", 1), "b1": ("healp", 1), "a2": ("regen", 3), "a3": ("cdr", 3),
+    "pow": ("l0p", 2), "aspd": ("pow", 1), "precis": ("aspd", 3), "evoL": ("precis", 3), "b2": ("precis", 2), "b3": ("evoL", 4),
+    "sight": ("l0p", 3), "spd": ("sight", 3),
+}
+HEALER_DESC = {
+    "a2m": (2, "Par rang : une impulsion de plus (3 impulsions au rang II, à 0,8 s d'intervalle), +15 % d'efficacité et −8 % de recharge."),
+    "a3m": (3, "Rang I : relève d'un coup tous les alliés à terre autour de vous (rayon 400) et soigne de 20 % ceux qui sont debout. "
+               "Rangs II et III : la zone couvre 2 puis 3 fois plus de terrain. −8 % de recharge par rang."),
+    "b1m": (3, "Par rang : +15 % de vitesse de déplacement pendant la traînée, +15 % de dégâts et −8 % de recharge."),
+    "b3m": (3, "Par rang : rayon de la pulsation +15 % et −8 % de recharge."),
+}
+
+
 def talent_tree(cls):
-    """arbre de talents : chaque rang est une case ; un talent enfant part d'un rang précis de son parent.
-    "req" = parent(s) (liste : l'un des deux suffit), "reqr" = rang du parent requis, "need" = autre prérequis (l'un de la liste),
-    "sec" = section d'affichage (talents racines), "alt" = emplacement que la compétence alternative remplace quand elle est équipée."""
+    t = talent_tree_gen(cls)
+    if cls == "healer":  # arbre du Biomédic : prérequis et placement propres
+        for td in t:
+            if td["id"] in HEALER_REQ:
+                td["req"], td["reqr"] = HEALER_REQ[td["id"]]
+            if td["id"] in HEALER_LAYOUT:
+                x, row, mir = HEALER_LAYOUT[td["id"]]
+                td["pos"] = [x, row]
+                if mir:
+                    td["mir"] = True
+            if td["id"] in HEALER_DESC:
+                td["max"], td["desc"] = HEALER_DESC[td["id"]]
+        return t
+    if cls == "tank":  # arbre du Rempart : prérequis et placement propres
+        t = [td for td in t if td["id"] not in ("regen", "precis")] + [dict(x) for x in TANK_EXTRA]
+        for td in t:
+            if td["id"] in TANK_REQ:
+                td["req"], td["reqr"] = TANK_REQ[td["id"]]
+            if td["id"] in TANK_LAYOUT:
+                x, row, mir = TANK_LAYOUT[td["id"]]
+                td["pos"] = [x, row]
+                if mir:
+                    td["mir"] = True
+            if td["id"] == "evoL":
+                td["desc"] += " Chaque rang au-delà du premier : +15 % de portée (jusqu'à +60 % au rang V)."
+        return t
+    if cls == "gunner":  # prérequis et placement propres au Gunner
+        for td in t:
+            if td["id"] == "r1p":
+                td["desc"] += " Les plombs traversent aussi une larve de plus par rang."
+            if td["id"] in GUNNER_REQ:
+                td["req"], td["reqr"] = GUNNER_REQ[td["id"]]
+            if td["id"] in GUNNER_LAYOUT:
+                x, row, mir = GUNNER_LAYOUT[td["id"]]
+                td["pos"] = [x, row]
+                if mir:
+                    td["mir"] = True
+    return t
+
+
+def talent_tree_gen(cls):
+    """Arbre de talents. Le tronc commun est au centre (colonne 0), de bas en haut. À quatre étages, il ouvre un choix
+    entre deux sorts pour une touche (clic droit, [1], [2], [3]) ; le choix est définitif. Le sort choisi ouvre sa
+    branche, qui s'étend horizontalement vers l'extérieur à l'étage juste au-dessus de l'embranchement : le sort, ses
+    améliorations, sa maîtrise (et l'évolution du clic droit). Chaque choix a son propre étage : aucun lien ne croise.
+    Aucun niveau minimum : seule la profondeur (le nombre de points à investir avant) compte. Avec un point par
+    niveau : clic droit au niveau 3, [1] au niveau 6, [2] au niveau 10, [3] au niveau 15.
+    "req" = parent (rang "reqr"), "excl" = choix exclusif, "lay" = [côté × rang dans la branche, étage]."""
     t = []
     alts = ALT_SKILLS.get(cls)
+    ralt = ALT_RMB.get(cls)
     base_l, base_r = SECONDARY_NAMES[cls]
-    # sorts de base : le clic gauche est acquis d'emblée, le clic droit se débloque au niveau 3 ; chacun a ses améliorations
-    t.append({"id": "l0", "name": base_l, "max": 1, "icon": f"class_{cls}", "sec": "tech", "base": True,
-              "desc": f"Clic gauche (acquis d'emblée) : {BASE_DESC[cls][0]}"})
-    t.append({"id": "l0p", "name": f"{base_l} +", "max": 3, "req": "l0", "icon": f"class_{cls}",
-              "desc": f"Par rang : +10 % de puissance de {base_l} (clic gauche), donc de ses dégâts et de ses soins (+10 / 20 / 30 %)."})
-    t.append({"id": "r0", "name": base_r, "max": 1, "req": "l0", "lvl": 3, "icon": ICON_RMB[cls],
-              "desc": f"Débloque le clic droit : {BASE_DESC[cls][1]}"})
-    t.append({"id": "r0p", "name": f"{base_r} +", "max": 3, "req": "r0", "icon": ICON_RMB[cls],
-              "desc": f"Par rang : +15 % de puissance de {base_r} (clic droit, dégâts et soins) et −6 % de recharge (+15 / 30 / 45 %, −6 / 12 / 18 %)."})
-    for i in range(3):
-        name, desc = CLASS_TALENTS[cls][i]
-        node = {"id": f"a{i+1}", "name": name, "max": 1, "desc": f"Débloque [{i+1}] : {desc}", "icon": ICONS[cls][i]}
-        if i > 0:
-            node["req"] = [f"a{i}", f"b{i}"] if alts else f"a{i}"
-        else:
-            node["req"] = "l0"
-        t.append(node)
-        t.append({"id": f"a{i+1}p", "name": f"{name} +", "max": 3, "desc": UPG_DESC[cls][i] if cls in UPG_DESC else f"+25 % d'efficacité de {name} par rang",
-                  "req": f"a{i+1}", "icon": ICONS[cls][i]})
     pid, pname, pdesc = CLASS_TALENTS[cls][3]
     common = {c["id"]: dict(c) for c in COMMON_TALENTS}
     if cls == "manager":  # ses statistiques renforcent ses soldats, pas lui
         for k_, d_ in (("vit", "+12 % PV de tous vos soldats par rang"), ("pow", "+8 % dégâts et soins de tous vos soldats par rang"),
                        ("spd", "+5 % vitesse de déplacement de tous vos soldats par rang"), ("aspd", "+10 % cadence de tir de tous vos soldats par rang")):
             common[k_]["desc"] = d_
-    common["pow"]["sec"] = "pow"
-    t.append(common["pow"])
-    t.append({"id": pid, "name": pname, "max": 3, "desc": pdesc, "req": "pow", "reqr": 2})
-    common["vit"]["sec"] = "end"
-    common["spd"].update(req="vit", reqr=2)
-    common["cdr"].update(req="spd")
-    t += [common["vit"], common["spd"], common["cdr"]]
-    common["aspd"]["sec"] = "cad"
-    common["sight"]["sec"] = "cad"
-    t += [common["aspd"], common["sight"]]
-    # niveau 30 : évolution d'un sort de base, selon la branche investie (Puissance → clic gauche, Endurance → clic droit)
+
+    def node(id_, name, mx, desc, icon, lay, req=None, reqr=1, **kw):
+        d_ = {"id": id_, "name": name, "max": mx, "desc": desc, "icon": icon, "lay": lay}
+        if req:
+            d_["req"], d_["reqr"] = req, reqr
+        d_.update(kw)
+        t.append(d_)
+
+    # tronc : (id, nom, rangs, description, icône, rang du talent précédent requis)
+    trunk = [("l0p", f"{base_l} +", 3, f"Par rang : +10 % de puissance de {base_l} (clic gauche), donc de ses dégâts et de ses soins (+10 / 20 / 30 %).", f"class_{cls}", 1)]
+    for cid, mx in (("pow", 5), ("vit", 5), ("aspd", 3), ("spd", 3), ("cdr", 3), ("sight", 3)):
+        trunk.append((cid, common[cid]["name"], mx, common[cid]["desc"], common[cid]["icon"], 1))
+    trunk.append((pid, pname, 3, pdesc, f"class_{cls}", 1))
+    top = TRUNK_TOP.get(cls, TRUNK_TOP_DEFAULT)
+    trunk += [(top[0][0], *top[0][1:], 1), (top[1][0], *top[1][1:], 2), (top[2][0], *top[2][1:], 2)]
+    node("l0", base_l, 1, f"Clic gauche (acquis d'emblée) : {BASE_DESC[cls][0]}", f"class_{cls}", [0, 0], base=True)
+    prev = "l0"
+    for k, (tid, name, mx, desc, icon, rr) in enumerate(trunk):
+        node(tid, name, mx, desc, icon, [0, k + 1], prev, rr)
+        prev = tid
     (nl, dl), (nr, dr) = EVOS[cls]
-    t.append({"id": "evoL", "name": nl, "max": 5, "lvl": LVL_TIER, "req": pid, "evo": True, "icon": f"class_{cls}",
-              "desc": f"Évolution de {base_l} (clic gauche) : {dl} Rangs suivants : +15 % d'efficacité."})
-    t.append({"id": "evoR", "name": nr, "max": 5, "lvl": LVL_TIER, "req": "cdr", "need": ["r0"], "evo": True, "icon": ICON_RMB[cls],
-              "desc": f"Évolution de {base_r} (clic droit) : {dr} Rangs suivants : +15 % d'efficacité."})
-    if alts:
-        for i, (name, desc, icon, _cd, par, rk) in enumerate(alts):
-            orig = CLASS_TALENTS[cls][i][0]
-            node = {"id": f"b{i+1}", "name": name, "max": 1, "req": par, "reqr": rk, "alt": i + 1, "icon": icon,
-                    "desc": f"Remplace {orig} sur la touche [{i+1}] : {desc} Si vous possédez les deux, cliquez sur la case de celui que vous voulez équiper."}
-            if i > 0:
-                node["need"] = [f"a{i}", f"b{i}"]
-            t.append(node)
-            t.append({"id": f"b{i+1}p", "name": f"{name} +", "max": 3, "desc": ALT_UPG_DESC[cls][i] if cls in ALT_UPG_DESC else f"+25 % d'efficacité de {name} par rang",
-                      "req": f"b{i+1}", "icon": icon})
+    node("evoL", nl, 5, f"Évolution de {base_l} (clic gauche) : {dl} Rangs suivants : +15 % d'efficacité.", f"class_{cls}", [0, len(trunk) + 1], prev, 3, evo=True)
+    row_of = {"l0": 0, **{tid: k + 1 for k, (tid, *_r) in enumerate(trunk)}}
+
+    def branch(side, row, gate, items, other=None):
+        """items : [(id, nom, rangs, description, icône)] ; le premier est le sort au choix, les suivants s'enchaînent
+        (chacun demande le précédent à son rang maximum)"""
+        for k, (iid, name, mx, desc, icon) in enumerate(items):
+            if k == 0:
+                kw = {"excl": other} if other else {}
+                node(iid, name, mx, desc + (" Choix définitif : l'autre sort de cette touche se ferme." if other else ""), icon,
+                     [side * 1, row], gate, 1, choice=True, **kw)
+            else:
+                node(iid, name, mx, desc, icon, [side * (k + 1), row], items[k - 1][0], items[k - 1][2], evo=iid in ("evoR", "r1m"))
+
+    def mastery(sid, name, icon, mx=3, per="+15 % d'efficacité et −8 % de recharge"):
+        return (sid + "m", f"Maîtrise : {name}", mx, f"Par rang : {per} de {name}.", icon)
+
+    # embranchements : (touche, talent du tronc qui l'ouvre) ; la branche est à l'étage juste au-dessus
+    top_id = top[2][0]
+    for n, (slot, gate) in enumerate((("R", "l0p"), (1, "aspd"), (2, pid), (3, top_id))):
+        row = row_of[gate] + 1
+        sa = -1 if (ralt if slot == "R" else alts) else (-1 if n % 2 == 0 else 1)  # sans choix : on alterne les côtés
+        if slot == "R":
+            a_items = [("r0", base_r, 1, f"Clic droit : {BASE_DESC[cls][1]}", ICON_RMB[cls]),
+                       ("r0p", f"{base_r} +", 3, f"Par rang : +15 % de puissance de {base_r} (dégâts et soins) et −6 % de recharge (+15 / 30 / 45 %, −6 / 12 / 18 %).", ICON_RMB[cls]),
+                       mastery("r0", base_r, ICON_RMB[cls], 3, "+10 % de puissance et −5 % de recharge"),
+                       ("evoR", nr, 5, f"Évolution de {base_r} (clic droit) : {dr} Rangs suivants : +15 % d'efficacité.", ICON_RMB[cls])]
+            branch(sa, row, gate, a_items, "r1" if ralt else None)
+            if ralt:
+                rn, rd, ri, _rc = ralt
+                branch(1, row, gate, [("r1", rn, 1, f"Clic droit : {rd}", ri),
+                                      ("r1p", f"{rn} +", 3, f"Par rang : +15 % de puissance de {rn} et −6 % de recharge (+15 / 30 / 45 %, −6 / 12 / 18 %).", ri),
+                                      mastery("r1", rn, ri, 5, "+12 % de puissance et −5 % de recharge")], "r0")
+            continue
+        i_ = slot - 1
+        name, desc = CLASS_TALENTS[cls][i_]
+        upg = UPG_DESC[cls][i_] if cls in UPG_DESC else f"+25 % d'efficacité de {name} par rang"
+        branch(sa, row, gate, [(f"a{slot}", name, 1, f"Touche [{slot}] : {desc}", ICONS[cls][i_]),
+                               (f"a{slot}p", f"{name} +", 3, upg, ICONS[cls][i_]),
+                               mastery(f"a{slot}", name, ICONS[cls][i_])], f"b{slot}" if alts else None)
+        if alts:
+            bn, bd, bi, _bc, _par, _rk = alts[i_]
+            bupg = ALT_UPG_DESC[cls][i_] if cls in ALT_UPG_DESC else f"+25 % d'efficacité de {bn} par rang"
+            branch(1, row, gate, [(f"b{slot}", bn, 1, f"Touche [{slot}] : {bd}", bi),
+                                  (f"b{slot}p", f"{bn} +", 3, bupg, bi),
+                                  mastery(f"b{slot}", bn, bi)], f"a{slot}")
     return t
 
 
@@ -737,10 +929,10 @@ def gen_map(seed):
     # falaise nord : coin sud-ouest, escalier (ouest), bord de carte, puis le rebord d'est en ouest
     yn0, ys0 = rim_n(PX0), rim_s(PX0)
     nrim = [(x_, rim_n(x_)) for x_ in reversed(xs_)]  # est -> ouest, se termine au coin sud-ouest
-    npoly = [nrim[-1], (round(PX0), yn0 - SY), (round(PX0) - 50, yn0 - SY - 90), (round(PX0), yn0 - SY - 180),
+    npoly = [nrim[-1], (round(PX0), yn0 - SY), (round(PX0), yn0 - SY - 90), (round(PX0), yn0 - SY - 180),
              (round(PX0), -60), (round(PX1), -60)] + nrim[:-1]
     srim = [(x_, rim_s(x_)) for x_ in xs_]  # ouest -> est
-    spoly = srim + [(round(PX1), H + 60), (round(PX0), H + 60), (round(PX0), ys0 + SY + 180), (round(PX0) - 50, ys0 + SY + 90), (round(PX0), ys0 + SY)]
+    spoly = srim + [(round(PX1), H + 60), (round(PX0), H + 60), (round(PX0), ys0 + SY + 180), (round(PX0), ys0 + SY + 90), (round(PX0), ys0 + SY)]
 
     def open_edge(poly_):  # arête du rebord à l'endroit de la passerelle : bloque le sol, pas la passerelle
         n_ = len(poly_)
@@ -1367,6 +1559,11 @@ class Colliders:
         """en hauteur : sur un plateau, ou sur la passerelle si on y est arrivé par le haut (sinon on passe dessous)"""
         return self.high(x, y) or (was_high and self.on_overpass(x, y))
 
+    def high_level(self, x, y):
+        """nombre de hauteurs cumulées : 1 sur une falaise ou une tour, 2 sur une tour posée sur une falaise"""
+        return sum(1 for q in self.plateaus if abs(x - q["c"][0]) < q["r"] * 1.3 and abs(y - q["c"][1]) < q["r"] * 1.3
+                   and point_in_poly(x, y, q["poly"]))
+
     def high(self, x, y):
         for q in self.plateaus:
             if abs(x - q["c"][0]) < q["r"] * 1.3 and abs(y - q["c"][1]) < q["r"] * 1.3 and point_in_poly(x, y, q["poly"]):
@@ -1643,6 +1840,11 @@ class Player(Ent):
         self.vat_until = 0       # bouclier de cuve
         self.angel_until = 0     # Ange gardien (Biomédic) : ne peut pas tomber à terre
         self.incend_until = 0    # Balles incendiaires (Gunner)
+        self.fan_until = 0       # Tir en éventail (Gunner)
+        self.toxic_until = 0     # Traînée toxique (Biomédic) : intouchable, ne peut que se déplacer
+        self.toxic_drop = (0, 0)  # dernier dépôt de poison de la traînée
+        self.toxic_k = 0         # dégâts par seconde du poison de la traînée
+        self.boom_until = 0      # Munitions explosives (Gunner)
         self.whirl_until = 0     # évolutions : tourbillon (Rempart), embrasement (Pyro), cuve brûlante (Bioréacteur)
         self.blaze_until = 0
         self.scald_until = 0
@@ -1706,6 +1908,7 @@ class Player(Ent):
             m *= 1.1  # cocktail
         if self.amp_until > now:
             m *= self.amp_mul
+        m *= 1 + GAME.field_bonus(self)  # Champ d'adrénaline (Biomédic)
         if self.cls == "bioreactor" and (self.pressure > 70 or self.core_until > now):
             m *= 1.3
         return m
@@ -1722,6 +1925,8 @@ class Player(Ent):
             s *= 0.8
         if self.fx_anest > now and self.fx_serum <= now:
             s *= 0.75
+        if self.toxic_until > now:  # Traînée toxique : la maîtrise donne de la vitesse
+            s *= 1 + 0.15 * self.t("b1m")
         if self.x > SHORE_X:
             s *= 0.75
         return s * self.ch["spd"]
@@ -1736,22 +1941,27 @@ class Player(Ent):
         r = self.t("evo" + side)
         return 1 + 0.15 * (r - 1) if r else 0
 
-    def apm(self, i):  # multiplicateur d'efficacité d'une capacité (sort de base ou compétence alternative)
-        return 1 + 0.25 * self.t(f"{'b' if self.alt_on(i) else 'a'}{i}p")
+    def apm(self, i):  # multiplicateur d'efficacité d'une capacité (sort choisi) : améliorations « + » et maîtrise
+        k = 'b' if self.alt_on(i) else 'a'
+        return 1 + 0.25 * self.t(f"{k}{i}p") + 0.15 * self.t(f"{k}{i}m")
 
     def alt_on(self, i):
-        """l'emplacement i (1..3) utilise-t-il la compétence alternative ? (la dernière apprise, ou celle choisie dans l'arbre)"""
-        return self.t(f"b{i}") > 0 and (self.t(f"a{i}") == 0 or self.pick.get(i) == "b")
+        """l'emplacement i (1..3) utilise-t-il le second sort ? (choix exclusif dans l'arbre)"""
+        return self.t(f"b{i}") > 0
 
     def has_slot(self, i):
         return self.t(f"a{i}") > 0 or self.t(f"b{i}") > 0
 
     def slot_cd(self, i):
         """recharge de base d'un emplacement (0 = clic gauche, 1 = clic droit, 2..4 = capacités)"""
-        if i >= 2 and self.alt_on(i - 1):
-            return ALT_SKILLS[self.cls][i - 2][3]
+        if i >= 2:
+            k = 'b' if self.alt_on(i - 1) else 'a'
+            base = ALT_SKILLS[self.cls][i - 2][3] if k == 'b' else COOLDOWNS[self.cls][i]
+            return base * (1 - 0.08 * self.t(f"{k}{i - 1}m"))  # maîtrise
         if i == 1:
-            return COOLDOWNS[self.cls][1] * (1 - 0.06 * self.t("r0p"))
+            if self.t("r1"):  # second sort de clic droit
+                return ALT_RMB[self.cls][3] * (1 - 0.06 * self.t("r1p")) * (1 - 0.05 * self.t("r1m"))
+            return COOLDOWNS[self.cls][1] * (1 - 0.06 * self.t("r0p")) * (1 - 0.05 * self.t("r0m"))
         return COOLDOWNS[self.cls][i]
 
     def armor(self):
@@ -1800,6 +2010,9 @@ class Larva(Ent):
         self.atk_cd = random.uniform(0, 1)
         self.slow_until = 0
         self.slow_f = 1
+        self.poison_until, self.poison_dps, self.poison_owner = 0, 0, None
+        self.poison_acc, self.poison_tick = 0, 0  # dégâts de poison cumulés depuis le dernier chiffre affiché
+        self.sick_until, self.sick_by = 0, None  # Épidémie
         self.frozen_until = 0
         self.taunt = None
         self.taunt_until = 0
@@ -1880,6 +2093,7 @@ class Game:
         self.credits = 100
         self.credits_saved = None  # cheat argent infini : solde réel mis de côté
         self.fires, self.barrels, self.charges, self.puddles, self.rzones, self.lures = [], [], [], [], [], []
+        self.pulses, self.poisoned, self.epi_queue = [], set(), []  # Soin de groupe en plusieurs impulsions ; larves empoisonnées
         self.units = {}
         self.armory = {"lvl": 0, "t": 0, "dur": 1}  # niveau du centre d'armement, construction en cours (t = temps restant)
         self.n_allied = 0
@@ -1979,8 +2193,6 @@ class Game:
             p.points += 1  # soutien : compétences plus tôt
         if p.lvl == UNLOCK_LVL:
             self.reach_tier(p)
-        if p.lvl == LVL_TIER:
-            self.announce(f"{p.name} atteint le niveau {LVL_TIER} : les évolutions de sorts sont ouvertes !", "#ffd34d")
         p.hp = min(p.max_hp(), p.hp + p.max_hp() * 0.25)
         if not silent:
             self.ev(e="lvl", id=p.id, x=p.x, y=p.y)
@@ -2053,7 +2265,11 @@ class Game:
         now = self.time
         if p.inv_until > now:
             return
-        dmg *= 1 - p.armor()
+        p.last_hit = now  # Récupération : la régénération reprend 4 s après le dernier coup
+        if p.t("parry") and random.random() < 0.03 * p.t("parry"):  # Parade (Rempart) : coup annulé
+            self.ev(e="dmg", x=round(p.x), y=round(p.y - 60), v=0, c=3)
+            return
+        dmg *= (1 - p.armor()) * (1 - 0.04 * p.t("robust"))  # Robustesse
         if p.fx_anest > now:
             dmg *= 0.5
         elif p.fx_ster > now and p.fx_serum <= now:
@@ -2143,8 +2359,8 @@ class Game:
             dmg *= l.vuln_mul
         if owner in self.players:
             o = self.players[owner]
-            if o.cls == "gunner" and random.random() < 0.08 * o.t("crit"):
-                dmg *= 2
+            if o.cls in ("gunner", "tank") and random.random() < 0.08 * o.t("crit"):
+                dmg *= 2 + 0.25 * o.t("critm")  # Coups dévastateurs (Rempart)
                 crit = True
             o.dmg_done += min(dmg, l.hp)
         l.hp -= dmg
@@ -2155,6 +2371,8 @@ class Game:
         if l.hp <= 0:
             del self.larvae[l.id]
             self.ev(e="die", x=round(l.x), y=round(l.y), k=l.kind, a=round(l.a, 1))
+            if l.sick_until > self.time:  # Épidémie : explose (traité au pas suivant, sans récursion)
+                self.epi_queue.append((l.x, l.y, l.sick_by))
             if l.ally_until:  # une larve alliée qui meurt ne rapporte rien
                 return
             self.add_threat(l.tp)
@@ -2325,9 +2543,14 @@ class Game:
     # ------------------------------------------------------------------ actions joueurs
     def use(self, p, slot, mx, my):
         """slot 0 = clic gauche, 1 = clic droit, 2..4 = capacités 1..3"""
-        if slot == 1 and not p.t("r0"):
-            return  # clic droit pas encore débloqué dans l'arbre
-        p.smul = 1 + 0.1 * p.t("l0p") if slot == 0 else 1 + 0.15 * p.t("r0p") if slot == 1 else 1
+        if slot == 1 and not (p.t("r0") or p.t("r1")):
+            return  # clic droit pas encore choisi dans l'arbre
+        if slot == 0:
+            p.smul = 1 + 0.1 * p.t("l0p") + 0.04 * p.t("precis")  # Précision
+        elif slot == 1:
+            p.smul = 1 + 0.15 * p.t("r1p") + 0.12 * p.t("r1m") if p.t("r1") else 1 + 0.15 * p.t("r0p") + 0.1 * p.t("r0m")
+        else:
+            p.smul = 1
         try:
             self._use(p, slot, mx, my)
         finally:
@@ -2358,16 +2581,20 @@ class Game:
                 return mx, my
             return p.x + dmx / dd * maxd, p.y + dmy / dd * maxd
 
-        if p.frozen():
+        if p.frozen() or p.toxic_until > now:  # Traînée toxique : on ne peut que se déplacer
             return
         if p.fx_adren > now or p.fx_serum > now:
             base_cd *= 0.74
+        if slot == 0:
+            base_cd /= 1 + self.field_bonus(p)  # Champ d'adrénaline : cadence
         if slot == 1 and p.t("evoR"):
             if cls == "pyro":
                 base_cd = 12 * p.cdm()
             elif cls == "alchemist":
                 base_cd = 8 * p.cdm() / p.evo("R")
-        if slot >= 2 and p.alt_on(slot - 1):
+        if slot == 1 and p.t("r1"):
+            ok = self.use_alt_rmb(p, mx, my, a, pw, clamp_target, now, (gx0, gy0, ga))
+        elif slot >= 2 and p.alt_on(slot - 1):
             ok = self.use_alt(p, slot - 1, mx, my, a, pw, clamp_target, now, (gx0, gy0, ga))
         elif cls in NEW_CLASSES:
             ok = self.use_new(p, slot, mx, my, a, pw, clamp_target, now, (gx0, gy0, ga))
@@ -2379,7 +2606,22 @@ class Game:
                     base_cd /= 3
                     pr = self.fire(gx0, gy0, ga + random.uniform(-0.13, 0.13), 1000, 0.62, 6.5 * pw * p.evo("L"), "p", "bullet", p.id)
                 else:
-                    pr = self.fire(gx0, gy0, ga + random.uniform(-0.04, 0.04), 950, 0.72, 14 * pw, "p", "bullet", p.id)
+                    ga2 = self.auto_aim(p, gx0, gy0, ga)
+                    if p.fan_until > now:  # Tir en éventail : 2 balles en cône (4 au rang III), de plus en plus droit
+                        n_ = 4 if p.t("a3p") >= 3 else 2
+                        cone = math.radians((24, 17, 10, 6)[min(3, p.t("a3p"))])
+                        angs = [ga2 + cone * (j / (n_ - 1) - 0.5) for j in range(n_)]
+                    else:
+                        angs = [ga2 + random.uniform(-0.04, 0.04)]
+                    for an_ in angs:
+                        pr = self.fire(gx0, gy0, an_, 950, 0.72, 14 * pw, "p", "bullet", p.id, pierce=p.t("perfo"))
+                        if p.t("ricochet"):
+                            pr.ricochet = 0.12 * p.t("ricochet")
+                        if p.boom_until > now:  # Munitions explosives
+                            k_ = p.apm(3)
+                            pr.blast = (60 * (1 + 0.15 * p.t("b3p")), 0.5 * k_)
+                if p.t("ricochet"):
+                    pr.ricochet = 0.12 * p.t("ricochet")
                 if p.incend_until > now:  # Balles incendiaires
                     pr.evo, pr.spread = "incend", 7 * pw * p.apm(1)
             elif slot == 1:
@@ -2400,13 +2642,14 @@ class Game:
                 p.shield_until = max(p.shield_until, now + 0.3)
                 p.shield_hp = max(p.shield_hp, 9999)
                 self.ev(e="fx", k="dash", x=round(p.x), y=round(p.y))
-            elif slot == 4:
-                self.fire(gx0, gy0, ga, 1300, 0.9, 150 * pw * p.apm(3), "p", "pierce", p.id, r=22, pierce=99)
+            elif slot == 4:  # Tir en éventail
+                p.fan_until = now + 6 * (1 + 0.1 * p.t("a3m"))
+                self.ev(e="buff", id=p.id, k="burst", d=6)
         elif cls == "tank":
             if slot == 0:
                 ek = p.evo("L")  # Onde de choc : plus loin, plus large, repousse et étourdit
                 dmg = 22 * pw * (1.3 * ek if ek else 1)
-                rng, wd, kb = (240, 1.2, 90) if ek else (140, 0.95, 40)
+                rng, wd, kb = (240 * (1 + 0.15 * (p.t("evoL") - 1)), 1.2, 90) if ek else (140, 0.95, 40)  # +15 % de portée par rang
                 for l in list(self.larvae.values()):
                     d = dist(l.x, l.y, p.x, p.y)
                     if d < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < wd and not l.ally_until:
@@ -2451,7 +2694,7 @@ class Game:
         elif cls == "healer":
             if slot == 0:
                 ek = p.evo("L")
-                pr = self.fire(gx0, gy0, ga, 800, 0.8, 8 * pw * (ek or 1), "p", "serum", p.id, heal=17 * p.heal_power() * (ek or 1), r=12)
+                pr = self.fire(gx0, gy0, ga, 800, 0.8, 4 * pw * (ek or 1), "p", "serum", p.id, heal=17 * p.heal_power() * (ek or 1), r=12)
                 if ek:  # Sérum ricochet
                     pr.chain = 2
             elif slot == 1:
@@ -2462,38 +2705,43 @@ class Game:
                     self.zones[z.id] = {"id": z.id, "k": "heal", "x": tx, "y": ty, "r": 240, "until": now + 8, "pw": 19.5 * p.heal_power() * ek, "owner": p.id, "sanct": True}
                 else:
                     self.zones[z.id] = {"id": z.id, "k": "heal", "x": tx, "y": ty, "r": 160, "until": now + 5, "pw": 13 * p.heal_power(), "owner": p.id}
+            elif slot == 3:  # Soin de groupe : impulsions circulaires autour de soi (1 de plus par rang de maîtrise)
+                r = 380 * (1 + 0.1 * p.t("a2p"))
+                for n in range(1 + min(2, p.t("a2m"))):
+                    self.pulses.append({"t": now + 0.8 * n, "owner": p.id, "r": r, "f": 0.35 * p.apm(2)})
             elif slot == 2:
-                for q in self.players.values():
-                    if q.ok() and dist(q.x, q.y, p.x, p.y) < 380:
-                        self.heal_player(q, q.max_hp() * 0.35 * p.apm(1) * p.heal_power() / p.power(), p.id)
-                for u in self.units_near(p.x, p.y, 380):
-                    self.heal_unit(u, u["max"] * 0.35 * p.apm(1) * p.heal_power() / p.power(), p.id)
-                self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=380)
-            elif slot == 3:
                 best = min((q for q in self.players.values() if q.ok() and dist(q.x, q.y, p.x, p.y) < 650),
                            key=lambda q: dist(q.x, q.y, mx, my), default=None)
                 bu = min(self.units_near(p.x, p.y, 650), key=lambda u: dist(u["x"], u["y"], mx, my), default=None)
                 if bu and (not best or dist(bu["x"], bu["y"], mx, my) < dist(best.x, best.y, mx, my)):
-                    self.shield_unit(bu, 80 * p.apm(2) * p.heal_power(), 6)  # le soldat le plus proche du curseur
+                    self.shield_unit(bu, 80 * p.apm(1) * p.heal_power(), 6)  # le soldat le plus proche du curseur
                     self.ev(e="fx", k="wall", x=round(bu["x"]), y=round(bu["y"]), r=40)
                 elif best:
-                    best.shield_hp = 80 * p.apm(2) * p.heal_power()
+                    best.shield_hp = 80 * p.apm(1) * p.heal_power()
                     best.shield_until = now + 6
                     self.ev(e="buff", id=best.id, k="bubble", d=6)
                 else:
                     ok = False
-            elif slot == 4:
-                n = 0
-                for q in self.players.values():
-                    if q.state == "down" and dist(q.x, q.y, p.x, p.y) < 450 * p.apm(3) ** 0.5:
-                        self.revive_player(q, 0.5)
-                        n += 1
-                for q in self.players.values():
-                    if q.ok() and dist(q.x, q.y, p.x, p.y) < 450:
-                        self.heal_player(q, q.max_hp() * 0.2, p.id)
-                for u in self.units_near(p.x, p.y, 450):
-                    self.heal_unit(u, u["max"] * 0.2, p.id)
-                self.ev(e="fx", k="revive", x=round(p.x), y=round(p.y), r=450)
+            elif slot == 4:  # Ange gardien : un allié ; avec la maîtrise, une zone (×1 / ×2 / ×3 de surface)
+                hpf, m_ = 0.5 + 0.1 * p.t("a3p"), p.t("a3m")
+                if m_:
+                    R = 400 * m_ ** 0.5
+                    for q in self.players.values():
+                        if q.state == "down" and dist(q.x, q.y, p.x, p.y) < R:
+                            self.revive_player(q, hpf)
+                        elif q.ok() and dist(q.x, q.y, p.x, p.y) < R:
+                            self.heal_player(q, q.max_hp() * 0.2, p.id)
+                    for u in self.units_near(p.x, p.y, R):
+                        self.heal_unit(u, u["max"] * 0.2, p.id)
+                    self.ev(e="fx", k="revive", x=round(p.x), y=round(p.y), r=round(R))
+                else:
+                    q = min((q for q in self.players.values() if q.state == "down" and dist(q.x, q.y, p.x, p.y) < 700),
+                            key=lambda q: dist(q.x, q.y, mx, my), default=None)
+                    if q:
+                        self.revive_player(q, hpf)
+                        self.ev(e="fx", k="revive", x=round(q.x), y=round(q.y), r=110)
+                    else:
+                        ok = False
         elif cls == "cryo":
             if slot == 0:
                 ek = p.evo("L")  # Zéro absolu
@@ -2595,6 +2843,62 @@ class Game:
             elif cls in ("gunner", "engineer", "healer", "tank", "geneticist", "pharma", "radio", "bioreactor"):
                 self.ev(e="shot", id=p.id)
 
+    def auto_aim(self, p, x, y, a):
+        """Autociblage du Gunner : l'angle se cale sur la larve la plus proche de la visée, dans un cône de 6° par rang"""
+        k = p.t("autoaim")
+        if not k:
+            return a
+        cone = math.radians(6 * k)
+        best, bd = None, cone
+        for l in self.lg.near(x, y, 700):
+            if l.ally_until or l.id not in self.larvae or dist(l.x, l.y, x, y) > 700:
+                continue
+            d = abs(angdiff(math.atan2(l.y - y, l.x - x), a))
+            if d < bd:
+                best, bd = l, d
+        return math.atan2(best.y - y, best.x - x) if best else a
+
+    # ------------------------------------------------------------------ second sort de clic droit (classes de départ)
+    def use_alt_rmb(self, p, mx, my, a, pw, clamp_target, now, gun):
+        cls = p.cls
+        ox, oy, ga = gun
+        if cls == "gunner":  # Fusil à pompe
+            for k in range(7):
+                self.fire(ox, oy, ga + (k - 3) * 0.09 + random.uniform(-0.02, 0.02), 950, 0.36, 11 * pw, "p", "bullet", p.id,
+                          pierce=1 + p.t("r1p"))  # chaque plomb traverse une larve, +1 par rang d'amélioration
+        elif cls == "tank":  # Coup de bouclier
+            rng, wd = 170, 0.7
+            for l in list(self.larvae.values()):
+                d = dist(l.x, l.y, p.x, p.y)
+                if d < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < wd and not l.ally_until:
+                    self.hurt_larva(l, 45 * pw, p.id)
+                    if l.id in self.larvae:
+                        if l.kind != "mutant_brute":
+                            l.x += math.cos(a) * 110
+                            l.y += math.sin(a) * 110
+                        l.frozen_until = max(l.frozen_until, now + (0.6 if l.kind == "mutant_brute" else 1.2))
+            for pr in list(self.projs.values()):  # crachats dissipés
+                if pr.team == "e" and pr.kind == "acid" and dist(pr.x, pr.y, p.x, p.y) < rng + 40 and abs(angdiff(math.atan2(pr.y - p.y, pr.x - p.x), a)) < wd + 0.3:
+                    del self.projs[pr.id]
+                    self.ev(e="px", id=pr.id, x=round(pr.x), y=round(pr.y))
+            for t in self.towers:
+                if t["hp"] > 0 and dist(t["x"], t["y"], p.x, p.y) < rng + 70:
+                    self.hurt_tower(t, 45 * pw, p.id)
+            self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=rng, w=wd, k="steam")
+        elif cls == "healer":  # Grenade de poison
+            tx, ty = clamp_target(520)
+            b = self.lob(p.x, p.y, tx, ty, 0.6, 12 * pw, 130, "p", "grenade", p.id)
+            b["poison"] = 9 * pw
+        elif cls == "cryo":  # Lance de glace
+            self.fire(ox, oy, ga, 1150, 0.75, 34 * pw, "p", "ice", p.id, r=14, pierce=4, slow=0.2)
+        elif cls == "engineer":  # Grenade à clous
+            tx, ty = clamp_target(480)
+            b = self.lob(p.x, p.y, tx, ty, 0.6, 30 * pw, 100, "p", "grenade", p.id)
+            b["nails"] = 12 * pw
+        else:
+            return False
+        return True
+
     # ------------------------------------------------------------------ compétences alternatives (emplacements 1 à 3)
     def use_alt(self, p, i, mx, my, a, pw, clamp_target, now, gun):
         cls, k = p.cls, p.apm(i)
@@ -2603,15 +2907,17 @@ class Game:
             if i == 1:  # Balles incendiaires
                 p.incend_until = now + 6 * k ** 0.5
                 self.ev(e="buff", id=p.id, k="burst", d=6)
-            elif i == 2:  # Stimulant
-                p.fx_adren = max(p.fx_adren, now + 4 * k ** 0.5)
-                self.heal_player(p, p.max_hp() * 0.15 * k, p.id)
+            elif i == 2:  # Repli tactique : bond en arrière, une grenade reste là où l'on était
+                back = a + math.pi
+                sp = 1150 * (1 + 0.1 * p.t("b2p"))
+                self.lob(p.x, p.y, p.x, p.y + 1, 0.45, 40 * pw * (1 + 0.25 * p.t("b2p")), 110, "p", "grenade", p.id)
+                p.dash = (math.cos(back) * sp, math.sin(back) * sp, now + 0.26, 0)
+                p.shield_until = max(p.shield_until, now + 0.3)
+                p.shield_hp = max(p.shield_hp, 9999)
                 self.ev(e="fx", k="dash", x=round(p.x), y=round(p.y))
-            else:  # Barrage de mortier
-                tx, ty = clamp_target(700)
-                for n in range(5):
-                    an, rr = random.uniform(0, 6.28), random.uniform(0, 150)
-                    self.lob(p.x, p.y, tx + math.cos(an) * rr, ty + math.sin(an) * rr * 0.85, 0.7 + n * 0.18, 55 * pw * k, 110, "p", "grenade", p.id)
+            else:  # Munitions explosives
+                p.boom_until = now + 6 * (1 + 0.1 * p.t("b3m"))
+                self.ev(e="buff", id=p.id, k="burst", d=6)
         elif cls == "tank":
             if i == 1:  # Cri de ralliement
                 for q in self.players.values():
@@ -2638,21 +2944,24 @@ class Game:
                 p.whirl_until, p.evo_k = now + 4 * k ** 0.5, pw * k * 1.2
                 self.ev(e="buff", id=p.id, k="whirl", d=4)
         elif cls == "healer":
-            if i == 1:  # Transfusion
-                best = min((q for q in self.players.values() if q.ok() and q.id != p.id and dist(q.x, q.y, p.x, p.y) < 700),
-                           key=lambda q: dist(q.x, q.y, mx, my), default=None) or p
-                bu = min(self.units_near(p.x, p.y, 700), key=lambda u: dist(u["x"], u["y"], mx, my), default=None)
-                if bu and dist(bu["x"], bu["y"], mx, my) < dist(best.x, best.y, mx, my):  # soldat visé
-                    self.heal_unit(bu, bu["max"] * 0.55 * k * p.heal_power() / p.power(), p.id)
-                    self.ev(e="fx", k="groupheal", x=round(bu["x"]), y=round(bu["y"]), r=90)
-                else:
-                    self.heal_player(best, best.max_hp() * 0.55 * k * p.heal_power() / p.power(), p.id)
-                    self.ev(e="fx", k="groupheal", x=round(best.x), y=round(best.y), r=90)
-            elif i == 2:  # Coup de fouet
-                for q in self.players.values():
-                    if q.ok() and dist(q.x, q.y, p.x, p.y) < 400:
-                        q.fx_adren = max(q.fx_adren, now + 5 * k ** 0.5)
-                self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=400)
+            if i == 1:  # Traînée toxique : intouchable, ne fait que se déplacer, laisse du poison derrière soi
+                d_ = 5 + p.t("b1p")
+                p.toxic_until = now + d_
+                p.inv_until = max(p.inv_until, now + d_)
+                p.toxic_k = 14 * pw * (1 + 0.25 * p.t("b1p") + 0.15 * p.t("b1m"))
+                p.toxic_drop = (p.x + 999, p.y)
+                self.ev(e="buff", id=p.id, k="toxic", d=d_)
+            elif i == 2:  # Champ d'adrénaline : zone qui suit le Biomédic
+                z = Ent()
+                self.zones[z.id] = {"id": z.id, "k": "adren", "x": p.x, "y": p.y, "r": 320, "until": now + 15, "pw": 0.15 * k,
+                                    "owner": p.id, "follow": p.id}
+                self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=320)
+            elif i == 3:  # Épidémie : pulsation qui rend les larves malades 3 s
+                R = 420 * (1 + 0.15 * p.t("b3m"))
+                for l in self.lg.near(p.x, p.y, R + 40):
+                    if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, p.x, p.y) < R + l.r:
+                        self.infect(l, p, now)
+                self.ev(e="fx", k="epidemic", x=round(p.x), y=round(p.y), r=round(R))
             else:  # Ange gardien
                 for q in self.players.values():
                     if dist(q.x, q.y, p.x, p.y) < 450 * k ** 0.5:
@@ -3610,6 +3919,7 @@ class Game:
                     u["y"] += ddy / dd * (30 - dd) * 0.3
             u["x"], u["y"] = self.col.push(max(20, min(W - 20, u["x"])), max(20, min(H - 20, u["y"])), u["r"], high=u.get("high", False))
             u["high"] = self.col.high_after(u["x"], u["y"], u.get("high", False))  # en hauteur (tour, falaise, passerelle) : voit plus loin
+            u["hl"] = (2 if self.col.high_level(u["x"], u["y"]) >= 2 else 1) if u["high"] else 0  # tour sur une falaise : encore plus loin
             if goal and math.hypot(u["x"] - ox_, u["y"] - oy_) < d["spd"] * dt * 0.25:
                 u["stuck"] = u.get("stuck", 0) + dt
                 if u["stuck"] > 0.5:
@@ -3722,7 +4032,9 @@ class Game:
             p.y = max(20, min(H - 20, p.y))
             if not p.ch["fly"]:  # cheat vol : traverse tout
                 p.x, p.y = self.col.push(p.x, p.y, PLAYER_R, high=p.high)
-            p.high = self.col.high_after(p.x, p.y, p.high)  # sur la passerelle : en hauteur seulement si on y est monté par une falaise
+            p.high = self.col.high_after(p.x, p.y, p.high)
+            if p.t("regen") and p.ok() and self.time - getattr(p, "last_hit", -99) > 4 and p.hp < p.max_hp():  # Récupération
+                p.hp = min(p.max_hp(), p.hp + p.max_hp() * 0.005 * p.t("regen") * dt)  # sur la passerelle : en hauteur seulement si on y est monté par une falaise
             # labo = obstacle
             p.inside = lab_inside(p.x, p.y)
             p.aim = math.atan2(p.my - p.y, p.mx - p.x)
@@ -4004,15 +4316,19 @@ class Game:
                     attack = ("lab", 0, min(max(l.x, lx0 + 4), lx1 - 4), min(max(l.y, ly0 + 4), ly1 - 4), 1000)
                 else:
                     # point suivant dès qu'on en est proche ou qu'on l'a dépassé (poussée par la foule, on ne revient pas en arrière)
+                    # (le test se fait sur le point de SA voie, décalé du centre de la route : sinon une larve arrivée sur son
+                    # point décalé, à plus de 45 px du centre, ne passait jamais au suivant et restait plantée)
+                    lane_ = getattr(l, "lane", 0)
                     while l.wp < len(r) - 1:
+                        nx_, ny_, w_ = self.lanes[l.rk][l.wp]
                         p0, p1 = r[l.wp], r[l.wp + 1]
-                        if dist(l.x, l.y, *p0) < 45 or (l.x - p0[0]) * (p1[0] - p0[0]) + (l.y - p0[1]) * (p1[1] - p0[1]) > 0:
+                        q0 = (p0[0] + nx_ * lane_ * w_, p0[1] + ny_ * lane_ * w_)
+                        if dist(l.x, l.y, *q0) < 45 or (l.x - q0[0]) * (p1[0] - p0[0]) + (l.y - q0[1]) * (p1[1] - p0[1]) > 0:
                             l.wp += 1
                         else:
                             break
                     nx_, ny_, w_ = self.lanes[l.rk][l.wp]
-                    o_ = getattr(l, "lane", 0) * w_
-                    gx, gy = r[l.wp][0] + nx_ * o_, r[l.wp][1] + ny_ * o_
+                    gx, gy = r[l.wp][0] + nx_ * lane_ * w_, r[l.wp][1] + ny_ * lane_ * w_
             if attack:
                 kind, o, ox, oy, orad = attack
                 d = dist(l.x, l.y, ox, oy)
@@ -4172,6 +4488,16 @@ class Game:
                                     if pr.evo:
                                         self.proj_evo_hit(pr, l)
                                     self.hurt_larva(l, pr.dmg, pr.owner)
+                                    if getattr(pr, "blast", None):  # Munitions explosives : explosion à l'impact
+                                        rb_, kb_ = pr.blast
+                                        self.aoe(l.x, l.y, rb_, pr.dmg * kb_, pr.owner)
+                                        self.ev(e="boom", x=round(l.x), y=round(l.y), r=round(rb_), k="bomblet")
+                                    if getattr(pr, "ricochet", 0) and random.random() < pr.ricochet:  # Ricochet du Gunner
+                                        nxt = min((o_ for o_ in self.lg.near(l.x, l.y, 280) if o_.id in self.larvae and not o_.ally_until
+                                                   and o_.id not in pr.hit and dist(o_.x, o_.y, l.x, l.y) < 280), key=lambda o_: dist(o_.x, o_.y, l.x, l.y), default=None)
+                                        if nxt:
+                                            rb = self.fire(l.x, l.y, math.atan2(nxt.y - l.y, nxt.x - l.x), 950, 0.4, pr.dmg * 0.7, "p", "bullet", pr.owner)
+                                            rb.hit.add(l.id)
                                     if getattr(pr, "chain", 0) and pr.kind == "serum":
                                         self.chain_proj(pr, l.x, l.y, (o_ for o_ in self.larvae.values() if not o_.ally_until and o_.id not in pr.hit))
                                     if len(pr.hit) > pr.pierce:
@@ -4432,6 +4758,18 @@ class Game:
                     continue
                 self.aoe(b["x"], b["y"], b["r"], b["dmg"], b["owner"], stun=b["stun"], team=b["team"])
                 self.ev(e="boom", x=round(b["x"]), y=round(b["y"]), r=b["r"], k=k)
+                if b.get("poison"):  # Grenade de poison : poison et ralentissement, nuage toxique 3 s
+                    for l in self.lg.near(b["x"], b["y"], b["r"] + 40):
+                        if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, b["x"], b["y"]) < b["r"] + l.r:
+                            self.poison(l, b["poison"], 4, b["owner"])
+                            self.slow(l, 0.55, 3, b["owner"])
+                    z = Ent()
+                    self.zones[z.id] = {"id": z.id, "k": "poison", "x": b["x"], "y": b["y"], "r": b["r"], "until": now + 3,
+                                        "pw": b["poison"], "owner": b["owner"], "slow": True}
+                if b.get("nails"):  # Grenade à clous : clous projetés tout autour
+                    for c_ in range(14):
+                        an = c_ * math.pi / 7 + random.uniform(-0.1, 0.1)
+                        self.fire(b["x"], b["y"], an, 800, 0.45, b["nails"], "p", "nail", b["owner"], pierce=1)
                 if k.startswith("flask"):
                     o = self.players.get(b["owner"])
                     pw_ = (o.power() * (1 + 0.15 * o.t("potency"))) if o else 1
@@ -4587,19 +4925,22 @@ class Game:
         broadcast(self.roster())
 
     def update_allies(self, dt, now):
-        order = ["r0", "a1", "a2", "a3", "pow", "vit", "l0p", "r0p", "a1p", "a2p", "a3p", "aspd", "spd", "cdr", "crit", "armor", "healp", "slowp", "turrets",
-                 "ventil", "combust", "potency", "reprog", "dosage", "antenna", "effectifs"]
+        order = ["l0p", "r0", "pow", "vit", "aspd", "a1", "spd", "cdr", "sight", "crit", "armor", "healp", "slowp", "turrets",
+                 "ventil", "combust", "potency", "reprog", "dosage", "antenna", "effectifs", "a2", "perfo", "robust", "ricochet", "regen", "autoaim", "precis", "parry", "critm", "a3",
+                 "r0p", "a1p", "a2p", "a3p", "r0m", "a1m", "a2m", "a3m", "evoR", "evoL", "vit", "pow"]
         for p in self.players.values():
             if not getattr(p, "ai", False):
                 continue
             if p.points > 0:
                 tree = tree_of(p.cls)
-                for tid in order:
-                    td = tree.get(tid)
-                    if td and tal_ok(p, td):
-                        p.talents[tid] = p.t(tid) + 1
-                        p.points -= 1
-                        break
+                # d'abord le premier rang de chaque talent (pour monter dans l'arbre), ensuite les rangs suivants
+                if not hasattr(p, "ai_pick"):  # choix de sorts tiré au hasard, une fois pour toutes (touches 1 à 3 et clic droit)
+                    p.ai_pick = {k: random.random() < 0.5 for k in ("1", "2", "3", "R")}
+                mine = [ai_swap(tid, p.ai_pick, tree) for tid in order]
+                pick = next((tid for tid in mine if tid in tree and p.t(tid) == 0 and tal_ok(p, tree[tid])), None)                     or next((tid for tid in [ai_swap(t_, p.ai_pick, tree) for t_ in AI_UPGRADES] + mine if tid in tree and tal_ok(p, tree[tid])), None)
+                if pick:
+                    p.talents[pick] = p.t(pick) + 1
+                    p.points -= 1
             if not p.ok():
                 p.keys, p.lmb = 0, False
                 continue
@@ -4670,7 +5011,7 @@ class Game:
             if mate:
                 md = dist(mate.x, mate.y, p.x, p.y)
                 if p.cls == "healer" and md < 420:
-                    self.use(p, 4, mate.x, mate.y)  # défibrillateur (si le talent est pris)
+                    self.use(p, 4, mate.x, mate.y)  # ange gardien (si le talent est pris)
                 goal = (mate.x, mate.y) if md > 45 else None  # rester à côté le relève
             elif heal_t and dist(heal_t.x, heal_t.y, p.x, p.y) > 430:
                 goal = (heal_t.x, heal_t.y)
@@ -4702,12 +5043,12 @@ class Game:
                 hf = heal_t.hp / heal_t.max_hp()
                 p.mx, p.my, p.lmb = heal_t.x, heal_t.y - GUN_H * 0.5, True  # sérum sur l'allié
                 if dist(heal_t.x, heal_t.y, p.x, p.y) < 600:
-                    if hf < 0.45:
-                        self.use(p, 3, heal_t.x, heal_t.y)  # bulle
+                    if hf < 0.45 and not p.alt_on(1):
+                        self.use(p, 2, heal_t.x, heal_t.y)  # bulle
                     if hf < 0.7:
                         self.use(p, 1, heal_t.x, heal_t.y)  # zone de soin
-                    if sum(1 for q in self.players.values() if q.ok() and q.hp < q.max_hp() * 0.7 and dist(q.x, q.y, p.x, p.y) < 380) >= 2:
-                        self.use(p, 2, p.x, p.y)  # soin de groupe
+                    if not p.alt_on(2) and sum(1 for q in self.players.values() if q.ok() and q.hp < q.max_hp() * 0.7 and dist(q.x, q.y, p.x, p.y) < 380) >= 2:
+                        self.use(p, 3, p.x, p.y)  # soin de groupe
             elif tgt and not p.ai_retreat:
                 p.mx, p.my, p.lmb = tgt.x, tgt.y, True
                 if random.random() < 0.04:
@@ -4790,12 +5131,94 @@ class Game:
             g["want"] = want
             g["open"] = max(0.0, min(1.0, g["open"] + (dt * 2.5 if want else -dt * 2)))
 
+    def field_bonus(self, q):
+        """Champ d'adrénaline : bonus de dégâts et de cadence d'un joueur qui se tient dans le champ d'un Biomédic"""
+        b = 0
+        for z in self.zones.values():
+            if z["k"] == "adren" and abs(q.x - z["x"]) < z["r"] and dist(q.x, q.y, z["x"], z["y"]) < z["r"]:
+                b = max(b, z["pw"])
+        return b
+
+    def infect(self, l, o, now):
+        """Épidémie : la larve tombe malade 3 s (léger poison) ; si elle meurt malade, elle explose"""
+        l.sick_until, l.sick_by = now + 3, o.id
+        self.poison(l, 5 * o.power(), 3, o.id)
+
+    def poison(self, l, dps, dur, owner):
+        """empoisonne une larve : dégâts continus (le plus fort poison en cours l'emporte)"""
+        now = self.time
+        if l.poison_until <= now or dps >= l.poison_dps:
+            l.poison_dps, l.poison_owner = dps, owner
+        l.poison_until = max(l.poison_until, now + dur)
+        self.poisoned.add(l.id)
+
     def update_misc(self, dt, now):
+        # Épidémie : explosions des larves mortes malades (la contagion peut s'enchaîner)
+        q_, self.epi_queue = self.epi_queue, []
+        for (x_, y_, oid) in q_:
+            o = self.players.get(oid)
+            if not o:
+                continue
+            r_ = 110 * (1 + 0.15 * o.t("b3p"))
+            self.ev(e="fx", k="epidemic", x=round(x_), y=round(y_), r=round(r_))
+            near = [l for l in self.lg.near(x_, y_, r_ + 40) if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, x_, y_) < r_ + l.r]
+            for l in near:
+                self.infect(l, o, now)
+            self.aoe(x_, y_, r_, 25 * o.power() * (1 + 0.25 * o.t("b3p")), oid)
+        # Soin de groupe : impulsions en attente
+        if self.pulses:
+            rest = []
+            for u_ in self.pulses:
+                o = self.players.get(u_["owner"])
+                if u_["t"] > now:
+                    rest.append(u_)
+                elif o and o.ok():
+                    hk = u_["f"] * o.heal_power() / o.power()
+                    for q in self.players.values():
+                        if q.ok() and dist(q.x, q.y, o.x, o.y) < u_["r"]:
+                            self.heal_player(q, q.max_hp() * hk, o.id)
+                    for un in self.units_near(o.x, o.y, u_["r"]):
+                        self.heal_unit(un, un["max"] * hk, o.id)
+                    self.ev(e="fx", k="groupheal", x=round(o.x), y=round(o.y), r=round(u_["r"]))
+            self.pulses = rest
+        # Traînée toxique : un dépôt de poison tous les 40 px
+        for q in self.players.values():
+            if q.toxic_until > now:
+                if dist(q.x, q.y, *q.toxic_drop) > 40:
+                    q.toxic_drop = (q.x, q.y)
+                    z = Ent()
+                    self.zones[z.id] = {"id": z.id, "k": "poison", "x": q.x, "y": q.y, "r": 55, "until": now + 3, "pw": q.toxic_k, "owner": q.id}
+        # larves empoisonnées
+        for lid in list(self.poisoned):
+            l = self.larvae.get(lid)
+            if not l or l.poison_until <= now:
+                self.poisoned.discard(lid)
+                continue
+            l.hp -= l.poison_dps * dt
+            l.poison_acc += l.poison_dps * dt
+            if now >= l.poison_tick or l.hp <= 0:  # chiffres de dégâts du poison : un « tick » toutes les 0,5 s
+                if l.poison_acc >= 0.5:
+                    self.ev(e="dmg", i=l.id, o=l.poison_owner, x=round(l.x), y=round(l.y - l.r), v=round(l.poison_acc), c=4)
+                l.poison_acc, l.poison_tick = 0, now + 0.5
+            if l.hp <= 0:
+                self.hurt_larva(l, 0.01, l.poison_owner)
         for z in list(self.zones.values()):
             if z["until"] < now:
                 del self.zones[z["id"]]
                 continue
-            if z["k"] == "heal":
+            if z["k"] == "adren":  # le champ suit le Biomédic
+                o = self.players.get(z["follow"])
+                if not o or not o.ok():
+                    del self.zones[z["id"]]
+                    continue
+                z["x"], z["y"] = o.x, o.y
+            elif z["k"] == "poison":
+                for l in self.lg.near(z["x"], z["y"], z["r"] + 40):
+                    if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, z["x"], z["y"]) < z["r"] + l.r:
+                        self.poison(l, z["pw"], 1.5, z["owner"])
+                        if z.get("slow"):
+                            self.slow(l, 0.55, 0.5, z["owner"])
+            elif z["k"] == "heal":
                 if z.get("sanct"):
                     for q in self.players.values():
                         if q.state == "down" and dist(q.x, q.y, z["x"], z["y"]) < z["r"]:
@@ -4859,6 +5282,7 @@ class Game:
             if p.burst_until > now: f |= 4
             if p.dash: f |= 8
             if p.high: f |= 16
+            if p.high and self.col.high_level(p.x, p.y) >= 2: f |= 524288  # tour sur une falaise : hauteurs cumulées
             if p.inside: f |= 32
             if p.fx_adren > now or p.fx_serum > now: f |= 64
             if p.fx_ster > now or p.fx_serum > now: f |= 128
@@ -4873,6 +5297,7 @@ class Game:
             if p.inv_until > now: f |= 32768
             if self.in_cover(p): f |= 131072
             if p.angel_until > now: f |= 262144
+            if p.toxic_until > now: f |= 1048576  # Traînée toxique
             ps.append([p.id, round(p.x), round(p.y), round(p.hp), p.max_hp(), round(p.aim, 2),
                        {"alive": 0, "down": 1, "dead": 2}[p.state], p.lvl, f,
                        round(p.revive / 2.5, 2) if p.state == "down" else round(max(0, p.respawn_at - now) if p.state == "dead" else max(0, p.down_until - now)),
@@ -4886,6 +5311,8 @@ class Game:
             if l.ally_until: f |= 8
             if l.vuln_until > now: f |= 16
             if l.reprog_until > now: f |= 32
+            if l.poison_until > now: f |= 64
+            if l.sick_until > now: f |= 128
             ls.append([l.id, KIND_IDX[l.kind], round(l.x), round(l.y), round(l.a, 1), round(100 * l.hp / l.max_hp), f])
         return {
             "t": "s", "time": round(now - self.t0, 1), "phase": self.phase,
@@ -4895,7 +5322,7 @@ class Game:
             "gopen": [round(g["open"], 2) for g in self.gates],
             "gmax": [g["max"] for g in self.gates],
             "fi": [[round(f["x"]), round(f["y"]), f["r"]] for f in self.fires],
-            "un": [[u["id"], UNIT_KINDS.index(u["type"]), round(u["x"]), round(u["y"]), round(u["a"], 1), round(100 * u["hp"] / u["max"]), u["owner"], 1 if self.at_post(u) else 0, self.ubuf(u, now), 1 if u.get("high") else 0]
+            "un": [[u["id"], UNIT_KINDS.index(u["type"]), round(u["x"]), round(u["y"]), round(u["a"], 1), round(100 * u["hp"] / u["max"]), u["owner"], 1 if self.at_post(u) else 0, self.ubuf(u, now), u.get("hl", 0)]
                    for u in self.units.values()],
             "bar": [[round(b["x"]), round(b["y"]), b["r"]] for b in self.barrels],
             "chg": [[round(c["x"]), round(c["y"]), c["owner"]] for c in self.charges],
@@ -5072,7 +5499,7 @@ def base_cells():
 def shared_cells():
     """zone vue par toute l'équipe : coéquipiers + soldats (calculée une fois par snapshot)"""
     pts = [(q.x, q.y, NEAR_MATE) for q in GAME.players.values() if q.state != "dead"]
-    pts += [(u["x"], u["y"], UNIT_SIGHT * (1.4 if u.get("high") else 1)) for u in GAME.units.values()]  # en hauteur : plus loin
+    pts += [(u["x"], u["y"], UNIT_SIGHT * 1.4 ** u.get("hl", 0)) for u in GAME.units.values()]  # en hauteur : plus loin (cumulé)
     return cells_of(pts)
 
 
@@ -5151,7 +5578,7 @@ def init_msg(pid):
     p = GAME.players.get(pid)
     return {"t": "init", "you": pid, "admin": bool(p and p.admin), "token": p.token if p else None, "map": GAME.map, "kinds": KIND_LIST, "phase": GAME.phase,
             "classes": {k: {**v, "talents": talent_tree(k), "abil": SECONDARY_NAMES[k], "icons": ICONS[k], "rmbIcon": ICON_RMB[k], "base": BASE_DESC[k],
-                            "anames": [CLASS_TALENTS[k][i][0] for i in range(3)]} for k, v in CLASSES.items()},
+                            "anames": [CLASS_TALENTS[k][i][0] for i in range(3)], "rmbAlt": list(ALT_RMB[k][:3]) if k in ALT_RMB else None} for k, v in CLASSES.items()},
             "shop": SHOP_ITEMS, "units": [{"id": k, **{kk: v for kk, v in UNIT_TYPES[k].items()}} for k in UNIT_ORDER]}
 
 
