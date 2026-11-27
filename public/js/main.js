@@ -506,14 +506,14 @@ function handleEvent(e) {
     case 'heal': S.texts.push({ x: e.x, y: e.y - 40, s: '+' + e.v, c: '#7dff8a', t0: now }); break;
     case 'hurt': an('p' + e.id).hurt = now; if (e.id === S.you) { S.shake = Math.max(S.shake, 6); S.hurtFlash = now; sfx.play('hurt', 0.5); } break;
     case 'lvl': S.fx.push({ k: 'lvl', id: e.id, x: e.x, y: e.y, t0: now, d: 1500 }); if (e.id === S.you) { sfx.play('level_up'); announce('NIVEAU SUPÉRIEUR ! (Tab : talents)', '#b78bff'); } break;
-    case 'cone': an('p' + e.id).atk = now; S.fx.push({ ...e, kind: e.k, k: 'cone', t0: now, d: e.k === 'cryo' ? 160 : 220 });
+    case 'cone': an('p' + e.id).atk = now; S.fx.push({ ...e, kind: e.k, k: 'cone', t0: now, d: e.k === 'cryo' ? 160 : e.k === 'water' ? 850 : 220 });
       if (e.k === 'fire' || e.k === 'cryo') { let x = e.x, y = e.y; if (e.id === S.you && S.pred) { x = S.pred.x; y = S.pred.y; } if (nearCam(x, y, 1400)) emitStream(e.k, x, y - (e.id < 0 ? 26 : 30), e.a, e.w, e.r); } if (e.k === 'cryo') sfx.at('cryo', e.x, e.y, 0.25, 220); else sfx.at('shoot_heavy', e.x, e.y, 0.4); break;
     case 'shot': { an('p' + e.id).atk = now; const r = S.roster[e.id]; const p = S.lastSnap?.pm.get(e.id);
       if (p) {
         sfx.at(r?.cls === 'healer' ? 'heal' : 'shoot', p[1], p[2], r?.cls === 'healer' ? 0.25 : 0.35, 70);
         let x = p[1], y = p[2], a = p[5]; if (e.id === S.you && S.pred) { x = S.pred.x; y = S.pred.y; const wm = screenToWorld(S.mouse.x, S.mouse.y); a = Math.atan2(wm.y - y, wm.x - x); }
         if (r?.cls !== 'healer') flashLight(x + Math.cos(a) * 30, y + Math.sin(a) * 20, 80, '255,210,120', 0.5, 90);
-        if (r?.cls === 'gunner' && nearCam(x, y, 900) && QUAL !== 'basse') { // douille éjectée sur le côté, qui reste un instant au sol
+        if (r?.cls === 'gunner' && nearCam(x, y, 900) && !LOWQ) { // douille éjectée sur le côté, qui reste un instant au sol
           const sd = a + Math.PI / 2 * (Math.cos(a) >= 0 ? -1 : 1), v = 70 + Math.random() * 50;
           S.fx.push({ k: 'chunk', x, y: y - 2, vx: Math.cos(sd) * v, vy: Math.sin(sd) * v * 0.6, vz: 120 + Math.random() * 60, c: '#d9a640', s: 2.6, shape: 'casing', rot: Math.random() * 6, vr: 18, t0: now, d: 2200 });
         }
@@ -553,6 +553,7 @@ function handleEvent(e) {
 function nearCam(x, y, r) { return Math.hypot(x - S.cam.x, y - S.cam.y) < r; }
 function burst(x, y, c, n, sp) {
   const now = performance.now();
+  if (LOWQ) n = Math.max(1, Math.round(n * (MINQ ? 0.25 : 0.5)));
   for (let i = 0; i < n; i++) {
     const a = Math.random() * 6.283, v = sp * (0.3 + Math.random() * 0.7);
     S.fx.push({ k: 'part', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v, c, t0: now, d: 350 + Math.random() * 300, s: 3 + Math.random() * 4 });
@@ -613,8 +614,8 @@ function footstep(id, x, y, face, left, now) {
   const side = left ? 1 : -1, px = x + Math.cos(face + Math.PI / 2) * 5 * side, py = y + Math.sin(face + Math.PI / 2) * 3 * side;
   const p = (c, n, sp, s = 3, d = 380) => { for (let i = 0; i < n; i++) S.fx.push({ k: 'part', x: px + (Math.random() - 0.5) * 10, y: py - 2, vx: (Math.random() - 0.5) * sp, vy: -8 - Math.random() * sp * 0.5, c, t0: now, d, s }); };
   if (t === 'water') { S.fx.push({ k: 'ring', x: px, y: py, r: 24, c: '#e8fbff', t0: now, d: 650 }); p('rgba(220,245,255,.9)', 3, 70, 3, 300); }
-  else if (t === 'sand') { S.decals.push({ k: 'print', x: px, y: py, a: face, t0: now, c: 'rgba(120,95,55,.55)' }); p('rgba(225,200,140,.9)', 2, 40); }
-  else if (t === 'dirt') { S.decals.push({ k: 'print', x: px, y: py, a: face, t0: now, c: 'rgba(70,45,25,.45)' }); p('rgba(170,140,100,.75)', 3, 46, 4, 450); }
+  else if (t === 'sand' && !LOWQ) { S.decals.push({ k: 'print', x: px, y: py, a: face, t0: now, c: 'rgba(120,95,55,.55)' }); p('rgba(225,200,140,.9)', 2, 40); }
+  else if (t === 'dirt' && !LOWQ) { S.decals.push({ k: 'print', x: px, y: py, a: face, t0: now, c: 'rgba(70,45,25,.45)' }); p('rgba(170,140,100,.75)', 3, 46, 4, 450); }
   else if (t === 'grass') p(Math.random() < 0.5 ? 'rgba(110,170,70,.9)' : 'rgba(80,140,50,.9)', 2, 36, 2.5, 300);
   sfx.at('step_' + t, x, y, id === S.you ? 0.32 : 0.18, 0);
 }
@@ -1208,7 +1209,7 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyE') { if (S.shopOpen) toggleShop(false); else if (nearVendor()) toggleShop(true); else if (S.rts || nearSeat()) send({ t: 'sit' }); }
   if (S.rts) { rtsKey(e); }
   if (e.code === 'KeyM') { sfx.musicOff = !sfx.musicOff; announce(sfx.musicOff ? 'Musique coupée (M)' : 'Musique activée (M)', '#9fe0ff'); }
-  if (e.code === 'F4') { setQuality(QUALS[(QUALS.indexOf(QUAL) + 1) % 3]); e.preventDefault(); }
+  if (e.code === 'F4') { setQuality(QUALS[(QUALS.indexOf(QUAL) + 1) % QUALS.length]); e.preventDefault(); }
   if (e.code === 'F3') { perfShow = !perfShow; $('perf').classList.toggle('hidden', !perfShow); e.preventDefault(); }
   if (e.key === 'Enter') { S.chatOpen = true; $('chatin').classList.remove('hidden'); $('chatin').focus(); S.keys = 0; e.preventDefault(); }
 });
@@ -1263,24 +1264,36 @@ function upright(y0, fn) { // dessine fn() debout, ancré au point de sol d'ordo
 const DEFAULT_ZOOM = 2.1; // dézoom maximal autorisé à la molette
 const MM_SIZE = 210, MM_RANGE = 3400; // minimap locale : taille à l'écran (px) et largeur couverte (unités du monde)
 // ---- qualité graphique : haute / moyenne / basse (auto si les FPS restent bas, F4 pour changer)
-const QUALS = ['haute', 'moyenne', 'basse'];
-let QUAL = 'haute', qualAuto = true, slowSince = 0, lastQualChange = 0;
+// modes graphiques : haute, moyenne, basse (sans ombres, lumières, météo ni détails du sol), minimale (en plus :
+// résolution réduite, brouillard simplifié, ni traces au sol ni débris, peu de particules) pour les machines modestes
+const QUALS = ['haute', 'moyenne', 'basse', 'minimale'];
+let QUAL = 'haute', qualAuto = true, slowSince = 0, fastSince = 0, lastQualChange = 0, LOWQ = false, MINQ = false;
+const qualDown = {}; // niveau -> instant où le mode automatique l'a quitté parce que trop lent (pas de va-et-vient)
 let SHAKE_ON = true; // tremblements d'écran (désactivables dans le menu Échap)
 try { SHAKE_ON = localStorage.getItem('bd_shake') !== '0'; } catch (e) { }
 try { const q = localStorage.getItem('bd_quality'); if (QUALS.includes(q)) { QUAL = q; qualAuto = false; } } catch (e) { }
 function setQuality(q, auto = false) {
-  QUAL = q; setFogQuality(q); resize();
+  QUAL = q; LOWQ = q === 'basse' || q === 'minimale'; MINQ = q === 'minimale'; setFogQuality(q); resize();
   if (!auto) { qualAuto = false; try { localStorage.setItem('bd_quality', q); } catch (e) { } }
   announce(`Qualité graphique : ${q}${auto ? ' (réglée automatiquement, F4 pour changer)' : ''}`, '#9fe0ff');
 }
 function autoQuality(ts) {
-  if (!qualAuto || !S.map || QUAL === 'basse') return;
+  if (!qualAuto || !S.map) return;
+  // trop lent (moins de 37 images/s pendant 4 s) : on descend d'un cran
   if (perfAvg > 27) { if (!slowSince) slowSince = ts; } else slowSince = 0;
-  if (slowSince && ts - slowSince > 4000 && ts - lastQualChange > 6000) { lastQualChange = ts; slowSince = 0; setQuality(QUALS[QUALS.indexOf(QUAL) + 1], true); }
+  if (slowSince && ts - slowSince > 4000 && ts - lastQualChange > 6000 && QUAL !== 'minimale') {
+    lastQualChange = ts; slowSince = 0; qualDown[QUAL] = ts; setQuality(QUALS[QUALS.indexOf(QUAL) + 1], true); return;
+  }
+  // très à l'aise (plus de 75 images/s pendant 20 s) : on remonte d'un cran, sauf si ce cran a été quitté il y a peu
+  if (perfAvg < 13.3) { if (!fastSince) fastSince = ts; } else fastSince = 0;
+  const up = QUALS[QUALS.indexOf(QUAL) - 1];
+  if (up && fastSince && ts - fastSince > 20000 && ts - lastQualChange > 20000 && !(qualDown[up] && ts - qualDown[up] < 120000)) {
+    lastQualChange = ts; fastSince = 0; setQuality(up, true);
+  }
 }
-setFogQuality(QUAL);
+setFogQuality(QUAL); LOWQ = QUAL === 'basse' || QUAL === 'minimale'; MINQ = QUAL === 'minimale';
 function resize() {
-  DPR = QUAL === 'haute' ? Math.min(1.25, devicePixelRatio || 1) : QUAL === 'moyenne' ? 1 : 0.75;
+  DPR = QUAL === 'haute' ? Math.min(1.25, devicePixelRatio || 1) : QUAL === 'moyenne' ? 1 : QUAL === 'basse' ? 0.75 : 0.6;
   VW = innerWidth; VH = innerHeight;
   cv.width = VW * DPR; cv.height = VH * DPR;
   BASEZOOM = Math.max(0.6, Math.min(1.1, Math.min(VW / 1600, VH / 900)));
@@ -1429,7 +1442,7 @@ function groundStaticA(c, view) { // couche sous l'eau
 }
 function groundStaticB(c, view) { // couche au-dessus de l'eau
   const m = S.map;
-  if (QUAL !== 'basse') S.world.drawGroundDetails(view, 0);
+  if (!LOWQ) S.world.drawGroundDetails(view, 0);
   S.world.drawCourt();
   c.lineCap = 'round'; c.lineJoin = 'round';
   c.strokeStyle = PAT.tile_path || '#9c7a4f';
@@ -1446,7 +1459,7 @@ function groundStaticB(c, view) { // couche au-dessus de l'eau
     for (const r of runs) { polyline(r); c.stroke(); }
   }
   c.globalAlpha = 1;
-  if (QUAL !== 'basse') { drawGroundVariation(c, view); S.world.drawBits(view, 0, QUAL === 'moyenne'); }
+  if (!LOWQ) { drawGroundVariation(c, view); S.world.drawBits(view, 0, QUAL === 'moyenne'); }
   drawRivers(c, view);
   S.world.drawPlateaus([view[0] - 300, view[1] - 300, view[2] + 300, view[3] + 400]);
   for (const bm of m.biomes || []) {
@@ -1639,7 +1652,7 @@ function drawGround(now, view) {
   const m = S.map, Z = GT.size, lv = groundLevel();
   const x0 = S.cam.x - VW / 2 / ZOOM - 10, y0 = S.cam.y - VH / 2 / ZOOM / TK - 10, x1 = S.cam.x + VW / 2 / ZOOM + 10, y1 = S.cam.y + VH / 2 / ZOOM / TK + 10;
   const qk = QUAL + lv;
-  if (GT.q !== qk) { GT.q = qk; GT.cache.clear(); GT.bytes = 0; }
+  if (GT.q !== qk) { GT.q = qk; GT.cache.clear(); GT.bytes = 0; GT.MAX_BYTES = MINQ ? 40e6 : LOWQ ? 60e6 : 110e6; } // moins de mémoire en qualité basse
   const tiles = [];
   let budget = GT.cache.size ? 2 : 99; // tuiles rendues au plus par image (sauf la toute première) : lisse les à-coups
   for (let tx = Math.floor(x0 / Z); tx <= Math.floor(x1 / Z); tx++) {
@@ -1679,7 +1692,7 @@ function drawGround(now, view) {
     }
   }
   for (const [tx, ty, t] of tiles) if (t && t.b) ctx.drawImage(t.b, tx * Z, ty * Z, Z + 0.5, Z + 0.5);
-  if (QUAL !== 'basse') drawRiverFlow(now, [x0, y0, x1, y1]);
+  if (!LOWQ) drawRiverFlow(now, [x0, y0, x1, y1]);
   drawDecals(now);
 }
 
@@ -1832,7 +1845,7 @@ function render(now) {
     ctx.fillStyle = g; ctx.beginPath(); ctx.ellipse(gx, gy, gr, gr * 0.7, 0, 0, 7); ctx.fill();
     for (let k = 0; k < 6; k++) { const t = (now / 1500 + k / 6) % 1, a = k * 1.7; ctx.strokeStyle = `rgba(210,240,140,${0.6 * (1 - t)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(gx + Math.cos(a) * gr * 0.5, gy + Math.sin(a) * gr * 0.3, 3 + t * 6, 0, 7); ctx.stroke(); }
   }
-  if (QUAL !== 'basse') { S.ambient.update(view, now); S.ambient.drawLow(ctx, now); }
+  if (!LOWQ) { S.ambient.update(view, now); S.ambient.drawLow(ctx, now); }
   // mines
   for (const [, x, y] of b.mi) { ctx.fillStyle = '#333'; ctx.beginPath(); ctx.arc(x, y, 10, 0, 7); ctx.fill(); ctx.fillStyle = (now / 300 | 0) % 2 ? '#ff3c3c' : '#600'; ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 7); ctx.fill(); }
   // cadavres de larves (ventre en l'air, qui se dissolvent)
@@ -1852,7 +1865,7 @@ function render(now) {
     const w = (DECO_W[k] || DECO_W2[k] || 100) * s, flat = FLAT_DECO.has(k);
     const sw = SWAY[k], sway = sw ? Math.sin(now / sw[0] + x * 0.013) * sw[1] * (0.7 + 0.5 * Math.sin(now / 2300)) : 0;
     const canopy = k === 'deco_tree' || k === 'deco_pine';
-    if (!flat && QUAL !== 'basse') { const im = IMG[k]; shadowBlob(x, y + (canopy ? 4 : 0), w * (canopy ? 0.42 : 0.6), w * im.height / im.width * (canopy ? 0.9 : 0.7)); }
+    if (!flat && !LOWQ) { const im = IMG[k]; shadowBlob(x, y + (canopy ? 4 : 0), w * (canopy ? 0.42 : 0.6), w * im.height / im.width * (canopy ? 0.9 : 0.7)); }
     if (k === 'deco_lamp') light(x, y - 20, 110, '255,230,160', 0.22 + Math.sin(now / 400 + x) * 0.03);
     list.push({ y: flat ? y - 400 : y, by: y, f: () => {
       if (k === 'deco_lilypad') drawSprite(k, x, y + Math.sin(now / 900 + x) * 3, w, { center: true, rot: Math.sin(now / 2000 + y) * 0.15, filter: DECO_FILTER });
@@ -2012,9 +2025,9 @@ function render(now) {
     pdraw.push([p, r, x, y, aim]);
   }
   mark('collecte');
-  if (QUAL !== 'basse') drawShadows(shx, shy); else SHD.blobs.length = 0;
+  if (!LOWQ) drawShadows(shx, shy); else SHD.blobs.length = 0;
   list.sort((u, v) => u.y - v.y);
-  W.shdRec = QUAL !== 'basse' ? SHD.boxes : null;
+  W.shdRec = !LOWQ ? SHD.boxes : null;
   for (const o of list) { if (o.ground) o.f(); else upright(o.by ?? o.y, o.f); }
   W.shdRec = null; SHD.prevBoxes = SHD.boxes; SHD.boxes = [];
   mark('objets');
@@ -2081,7 +2094,7 @@ function render(now) {
   drawStreams(now);
   drawLights(now);
   mark('effets');
-  if (QUAL !== 'basse') S.ambient.drawHigh(ctx, now);
+  if (!LOWQ) S.ambient.drawHigh(ctx, now);
   mark('ambiance');
   drawTexts(now);
   mark('textes');
@@ -2155,10 +2168,13 @@ function drawLarva(l, x, y, ang, now) {
   const vs = A.vs = (A.vs || 0) + (v - (A.vs || 0)) * 0.2, acc = vs - (A.pvs ?? vs); A.pvs = vs;
   let st = 1 + Math.min(0.16, vs * 0.0009) + Math.max(-0.1, Math.min(0.06, acc * 0.01));
   if (hitAge < 140) { const kb = Math.sin(hitAge / 140 * Math.PI); st *= 1 - 0.12 * kb; x -= Math.cos(ang) * kb * (kind === 'mutant_brute' ? 6 : 3); y -= Math.sin(ang) * kb * (kind === 'mutant_brute' ? 6 : 3); }
-  const deform = QUAL !== 'basse' && Math.abs(st - 1) > 0.01;
+  const deform = !LOWQ && Math.abs(st - 1) > 0.01;
   if (deform) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(st, 1 / Math.sqrt(st)); ctx.rotate(-ang); ctx.translate(-x, -y); }
-  const amp_ = frozen || QUAL === 'basse' ? 0 : sz * 0.09, nseg = QUAL === 'haute' ? 7 : QUAL === 'moyenne' ? 4 : 1;
-  if (elite) { // liseré des Élites : silhouette colorée qui passe du rouge à l'orange puis au jaune (plus épaisse pour l'Élite 2)
+  const amp_ = frozen || LOWQ ? 0 : sz * 0.09, nseg = QUAL === 'haute' ? 7 : QUAL === 'moyenne' ? 4 : 1;
+  if (elite && LOWQ) { // qualité basse : un simple anneau coloré au lieu du liseré
+    ctx.strokeStyle = elite === 2 ? '#ff3b2e' : '#ff9a2e'; ctx.lineWidth = elite === 2 ? 4 : 2.5;
+    ctx.beginPath(); ctx.ellipse(x, y, sz * 0.52, sz * 0.32, 0, 0, 7); ctx.stroke();
+  } else if (elite) { // liseré des Élites : silhouette colorée qui passe du rouge à l'orange puis au jaune (plus épaisse pour l'Élite 2)
     const sil = ELITE_RIM[Math.round((Math.sin(now / 260 + l[0]) + 1) * 2)]; // rouge → orange → jaune → orange → rouge
     const w = elite === 2 ? 3.2 : 1.8;
     for (const [ox, oy] of [[w, 0], [-w, 0], [0, w], [0, -w]]) drawFish(kind, x + ox, y + oy, sz, ang, A.ph, amp_, sil, 1, nseg);
@@ -2431,7 +2447,7 @@ softBlob('m1', 'rgba(215,245,255,.7)', 'rgba(140,210,255,.3)');
 const STREAM = [];
 function emitStream(kind, x, y, a, w, r) {
   const now = performance.now(), fire = kind === 'fire';
-  const n = (QUAL === 'basse' ? 4 : QUAL === 'moyenne' ? 7 : 11) * (fire ? 1 : 0.8);
+  const n = (LOWQ ? 4 : QUAL === 'moyenne' ? 7 : 11) * (fire ? 1 : 0.8);
   const ox = x + Math.cos(a) * 26, oy = y + Math.sin(a) * 16; // bout de la buse
   for (let i = 0; i < n; i++) {
     const da = (Math.random() * 2 - 1) * w * 0.75, life = (fire ? 360 : 420) * (0.7 + Math.random() * 0.5);
@@ -2514,8 +2530,14 @@ function drawFx(now, b) {
       let x = f.x, y = f.y;
       if (p) { x = p[1]; y = p[2]; }
       if (f.id === S.you && S.pred) { x = S.pred.x; y = S.pred.y; }
-      ctx.globalAlpha = (f.kind === 'cryo' || f.kind === 'fire' ? 0.12 : 0.45) * (1 - k); // flammes et azote : surtout des particules
-      ctx.fillStyle = f.kind === 'cryo' ? '#bff4ff' : f.kind === 'fire' ? '#ff8a2e' : '#f2ead2';
+      ctx.globalAlpha = f.kind === 'water' ? 0.55 * (1 - k * k) : (f.kind === 'cryo' || f.kind === 'fire' ? 0.12 : 0.45) * (1 - k); // flammes et azote : surtout des particules
+      ctx.fillStyle = f.kind === 'cryo' ? '#bff4ff' : f.kind === 'fire' ? '#ff8a2e' : f.kind === 'water' ? '#1f7fd8' : '#f2ead2';
+      if (f.kind === 'water') { // jet d'eau de la Reine : gouttes cerclées qui filent dans le cône
+        const ga_ = ctx.globalAlpha; ctx.globalAlpha = 0.95 * (1 - k * k); ctx.lineWidth = 2; ctx.strokeStyle = '#0d5aa8';
+        for (let i = 0; i < 34; i++) { const an_ = f.a + (((i * 37) % 34) / 17 - 1) * f.w * 0.9, rr = f.r * ((k * 1.4 + i / 34) % 1);
+          ctx.fillStyle = i % 2 ? '#e8f7ff' : '#8fd4ff'; ctx.beginPath(); ctx.arc(x + Math.cos(an_) * rr, y - 30 + Math.sin(an_) * rr, 6 + (i % 3) * 3, 0, 7); ctx.fill(); ctx.stroke(); }
+        ctx.globalAlpha = ga_; ctx.fillStyle = '#1f7fd8';
+      }
       ctx.beginPath(); ctx.moveTo(x, y - 30); ctx.arc(x, y - 30, f.r * (0.6 + 0.4 * k), f.a - f.w, f.a + f.w); ctx.closePath(); ctx.fill();
       if (f.kind !== 'cryo' && f.kind !== 'fire') { // arc de frappe qui balaie le cône
         const sw = f.a - f.w + 2 * f.w * Math.min(1, k * 1.6);
@@ -2553,7 +2575,7 @@ function drawFx(now, b) {
     }
   }
   ctx.globalAlpha = 1;
-  S.fx = keep.slice(QUAL === 'haute' ? -1500 : QUAL === 'moyenne' ? -700 : -250);
+  S.fx = keep.slice(QUAL === 'haute' ? -1500 : QUAL === 'moyenne' ? -700 : MINQ ? -140 : -250);
 }
 // ================================================================== rendu visuel : ombres, lumières, traces, ambiance
 // ---- 8.1 ombres portées : un seul soleil en haut à gauche, ombres vers le bas à droite.
@@ -2620,9 +2642,9 @@ function lightSpr(rgb) {
 }
 const LIGHTS = []; // lumières de l'image : x, y, rayon, couleur, intensité
 function light(x, y, r, rgb, a) { LIGHTS.push([x, y, r, rgb, a]); }
-function flashLight(x, y, r, rgb, a, d) { if (QUAL !== 'basse') S.tlights.push({ x, y, r, rgb, a, d, t0: performance.now() }); }
+function flashLight(x, y, r, rgb, a, d) { if (!LOWQ) S.tlights.push({ x, y, r, rgb, a, d, t0: performance.now() }); }
 function drawLights(now) {
-  if (QUAL === 'basse') { LIGHTS.length = 0; S.tlights.length = 0; return; }
+  if (LOWQ) { LIGHTS.length = 0; S.tlights.length = 0; return; }
   S.tlights = S.tlights.filter((l) => now - l.t0 < l.d);
   for (const l of S.tlights) { const k = (now - l.t0) / l.d; light(l.x, l.y, l.r * (1 + 0.2 * k), l.rgb, l.a * (1 - k) * (1 - k)); }
   if (!LIGHTS.length) return;
@@ -2674,7 +2696,7 @@ function decalSpr(kind, v) {
   DSPR[key] = c;
   return c;
 }
-function addDecal(k, x, y, r) { S.decals.push({ k, x, y, r, rot: Math.random() * 6.28, v: (Math.random() * 4) | 0, t0: performance.now() }); }
+function addDecal(k, x, y, r) { if (MINQ) return; S.decals.push({ k, x, y, r, rot: Math.random() * 6.28, v: (Math.random() * 4) | 0, t0: performance.now() }); }
 function drawDecals(now) {
   const hw = VW / 2 / ZOOM + 80, hh = VH / 2 / ZOOM / TK + 80;
   for (const d of S.decals) {
@@ -2697,7 +2719,8 @@ function drawDecals(now) {
   }
   ctx.globalAlpha = 1;
   if (S.decals.length > 40) S.decals = S.decals.filter((d) => now - d.t0 < (d.k === 'print' ? 8000 : DECAL_LIFE));
-  if (S.decals.length > 450) S.decals = S.decals.slice(-450);
+  const dmax = QUAL === 'haute' ? 450 : QUAL === 'moyenne' ? 260 : 120;
+  if (S.decals.length > dmax) S.decals = S.decals.slice(-dmax);
 }
 // ---- 8.2 variation du sol : fissures et herbe sèche posées selon la graine (rendu dans les tuiles)
 function drawGroundVariation(c, view) {
@@ -2765,6 +2788,7 @@ function larvaDeath(e, now) {
 const CORPSE_FILTER = { pop: 'grayscale(.6) brightness(1.2)', fire: 'grayscale(1) brightness(.28) sepia(.5)', acid: 'hue-rotate(40deg) saturate(1.8) brightness(1.1)' };
 // morceau projeté en cloche (morts, douilles) : z = hauteur au-dessus du sol
 function chunk(x, y, c, s, now, shape = 'blob') {
+  if (LOWQ) return; // débris : seulement en haute et moyenne qualité
   const a = Math.random() * 6.283, v = 60 + Math.random() * 140;
   S.fx.push({ k: 'chunk', x, y, vx: Math.cos(a) * v, vy: Math.sin(a) * v * 0.7, vz: 160 + Math.random() * 180, c, s, shape, rot: Math.random() * 6, vr: (Math.random() - 0.5) * 16, t0: now, d: 1600 });
 }
@@ -2798,7 +2822,7 @@ function overlayCanvas() {
   return c;
 }
 function drawGrade(b, me, now) {
-  if (QUAL === 'basse') return;
+  if (LOWQ) return;
   ctx.save(); ctx.setTransform(1, 0, 0, 1, 0, 0);
   // étalonnage : la teinte dérive vers l'orange puis le rouge à chaque palier de menace
   const th = b.th ? b.th[0] : 1, t = Math.min(1, Math.max(0, (th - 3) / 24));
@@ -2817,7 +2841,7 @@ function drawGrade(b, me, now) {
 }
 const WX = { rain: 0, sand: 0, drops: [], grains: [], last: 0 };
 function drawWeather(now, b) {
-  if (QUAL === 'basse' || !S.pred) return;
+  if (LOWQ || !S.pred) return;
   const dt = Math.min(0.05, (now - (WX.last || now)) / 1000); WX.last = now;
   const bk = biomeAt(S.cam.x);
   // la météo arrive et repart en douceur quand on change de biome
@@ -2868,7 +2892,7 @@ function drawPings(now) {
   }
 }
 function drawTexts(now) {
-  S.texts = S.texts.filter((t) => now - t.t0 < 900).slice(QUAL === 'basse' ? -25 : -60);
+  S.texts = S.texts.filter((t) => now - t.t0 < 900).slice(MINQ ? -15 : LOWQ ? -25 : -60);
   for (const t of S.texts) {
     const k = (now - t.t0) / 900;
     const pop = 1 + 0.7 * Math.max(0, 1 - (now - t.t0) / 140);
@@ -3064,6 +3088,7 @@ function frame(ts) {
     const tryJoin = () => { if (S.ws?.readyState === 1) { send({ t: 'join', name: q.get('auto'), cls: q.get('cls') || S.selCls }); if (q.get('start')) setTimeout(() => send({ t: 'start' }), 300); } else setTimeout(tryJoin, 100); };
     tryJoin();
     if (q.get('dbg')) S.autoDbg = JSON.parse(q.get('dbg'));
+    if (QUALS.includes(q.get('qual'))) setQuality(q.get('qual')); // tests : mode graphique imposé
     if (q.get('tal')) setTimeout(() => toggleTalents(true), 1500);
     if (q.get('esc')) setTimeout(() => { toggleEsc(true); $('cheatPanel').classList.remove('hidden'); }, 1500);
     if (q.get('bench')) S.benchFn = () => { try {

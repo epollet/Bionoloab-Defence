@@ -1,11 +1,13 @@
 {
- "larves": 408,
- "pas_moyen_ms": 4.59,
- "pas_p95_ms": 6.05,
- "pas_max_ms": 15.93,
- "instantane_complet_ko": 13.2,
- "instantane_ko": 7.3,
- "instantane_reseau_ko": 1.84,
- "rendu_ms": 3.12,
- "rendu_larves": 21
+ "larves": 280,
+ "pas_moyen_ms": 6.19,
+ "pas_p95_ms": 8.45,
+ "pas_max_ms": 11.84,
+ "reseau_ms": 3.05,
+ "tick_ms": 9.24,
+ "instantane_complet_ko": 9.6,
+ "instantane_ko": 2.2,
+ "instantane_reseau_ko": 0.92,
+ "rendu_ms": 4.21,
+ "rendu_larves": 39
 }

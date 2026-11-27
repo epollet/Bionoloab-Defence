@@ -14,6 +14,7 @@ PORT = int(ARGS[0]) if ARGS else 8080
 DEBUG = '--debug' in sys.argv
 TICK = 1 / 30
 SNAP_EVERY = 2  # snapshot à 15 Hz
+PATH_BUDGET = 2  # recherches de chemin A* au plus par pas (lissage des pics de calcul)
 
 # =====================================================================================
 #  Données de jeu
@@ -831,6 +832,11 @@ THREAT_SPEED = 1.25  # vitesse de montée de la menace (×1,25 depuis la refonte
 
 # Élites (voir Game.spawn) : une Élite vaut 5 larves, une Élite 2 en vaut 15 (3 Élites)
 ELITE_LVL, ELITE2_LVL = 3, 12  # menace à partir de laquelle apparaissent les Élites, puis les Élites 2
+
+
+def larva_cap(n_players):
+    """nombre de larves au-delà duquel plus rien n'apparaît (les Élites portent la masse : 270 à 10 joueurs)"""
+    return 150 + 12 * n_players
 
 
 def elite_cap(L):
@@ -1762,31 +1768,40 @@ class NavGrid:
         if not s or not g:
             return []
         si, gi = s[1] * nx + s[0], g[1] * nx + g[0]
-        h = lambda k: math.hypot(k % nx - g[0], k // nx - g[1])
-        openq = [(h(si), 0.0, si)]
+        gx_, gy_ = g
+        blk, ny = self.blk, self.ny
+        hyp, push, pop = math.hypot, heapq.heappush, heapq.heappop
+        HW = 1.6  # A* pondéré : explore bien moins de cases, chemin à peine plus long (lissé ensuite par la ligne de vue)
+        openq = [(HW * hyp(s[0] - gx_, s[1] - gy_), 0.0, si)]
         came, cost = {si: -1}, {si: 0.0}
-        best, bh, exp = si, h(si), 0
+        best, bh, exp = si, openq[0][0], 0
+        D = 1.414
         while openq and exp < max_exp:
-            _, c, k = heapq.heappop(openq)
+            _, c, k = pop(openq)
             if k == gi:
                 best = k
                 break
-            if c > cost.get(k, 1e18):
+            if c > cost[k]:
                 continue
             exp += 1
             i, j = k % nx, k // nx
-            hk = h(k)
+            hk = hyp(i - gx_, j - gy_)
             if hk < bh:
                 best, bh = k, hk
-            for di, dj, w in ((1, 0, 1), (-1, 0, 1), (0, 1, 1), (0, -1, 1), (1, 1, 1.414), (1, -1, 1.414), (-1, 1, 1.414), (-1, -1, 1.414)):
-                ni, nj = i + di, j + dj
-                if not self.free(ni, nj) or (di and dj and not (self.free(i + di, j) and self.free(i, j + dj))):
+            # voisins libres (grille en octets, sans appel de fonction) ; diagonale seulement si les deux côtés sont libres
+            fE = i + 1 < nx and not blk[k + 1]
+            fW = i > 0 and not blk[k - 1]
+            fS = j + 1 < ny and not blk[k + nx]
+            fN = j > 0 and not blk[k - nx]
+            for ok_, nk, ni, nj, w in ((fE, k + 1, i + 1, j, 1.0), (fW, k - 1, i - 1, j, 1.0), (fS, k + nx, i, j + 1, 1.0), (fN, k - nx, i, j - 1, 1.0),
+                                       (fE and fS, k + nx + 1, i + 1, j + 1, D), (fE and fN, k - nx + 1, i + 1, j - 1, D),
+                                       (fW and fS, k + nx - 1, i - 1, j + 1, D), (fW and fN, k - nx - 1, i - 1, j - 1, D)):
+                if not ok_ or blk[nk]:
                     continue
-                nk = nj * nx + ni
                 ncost = c + w
                 if ncost < cost.get(nk, 1e18):
                     cost[nk], came[nk] = ncost, k
-                    heapq.heappush(openq, (ncost + h(nk), ncost, nk))
+                    push(openq, (ncost + HW * hyp(ni - gx_, nj - gy_), ncost, nk))
         out = []
         k = best
         while k != -1:
@@ -3988,6 +4003,7 @@ class Game:
         if self.phase != "play":
             return
         now = self.time
+        self.path_budget = PATH_BUDGET
         if self.credits_saved is not None:
             self.apply_cheats()
         self.add_threat(dt * 0.12)
@@ -4094,7 +4110,8 @@ class Game:
     def spawn(self, dt, now):
         L = self.threat_lvl
         self.spawn_cd -= dt
-        if self.spawn_cd > 0 or len(self.larvae) > 190 + 20 * len(self.players):
+        lcap = larva_cap(len(self.players))
+        if self.spawn_cd > 0 or len(self.larvae) > lcap:
             return
         self.spawn_cd = 1.9 / (1 + 0.16 * (L - 1)) * random.uniform(0.7, 1.3) / (0.7 + 0.3 * max(1, len(self.players)))
         group = round(1.5 * (2 * (3 + L // 3) + (1 if random.random() < 0.4 else 0)))
@@ -4115,6 +4132,8 @@ class Game:
             k = random.choices(kinds, weights)[0]
             n.setdefault(k, [0, 0, 0])[0] += 1
         cap = elite_cap(L)
+        if len(self.larvae) > lcap * 0.6:  # la carte se remplit : groupes plus compacts (plus d'Élites, même masse)
+            cap = max(4, cap // 2)
         while sum(map(sum, n.values())) > cap:
             k = max(n, key=lambda k_: n[k_][0])
             if n[k][0] >= 5:
@@ -4306,13 +4325,13 @@ class Game:
         # double. Personne ne les voit de près, et c'est la moitié du coût de la foule qui remonte depuis la mer.
         HC = 600
         hot = set()
-        for (x_, y_, r_) in ([(q.x, q.y, 1500) for q in self.players.values() if q.state != "dead"]
+        for (x_, y_, r_) in ([(q.x, q.y, 1200) for q in self.players.values() if q.state != "dead"]
                              + [(u["x"], u["y"], 700) for u in self.units.values()]
                              + [(t["x"], t["y"], 700) for t in self.turrets.values()]):  # portée des gardes : 600 px
             for ix in range(int((x_ - r_) // HC), int((x_ + r_) // HC) + 1):
                 for iy in range(int((y_ - r_) // HC), int((y_ + r_) // HC) + 1):
                     hot.add((ix, iy))
-        odd = self.lframe % 2
+        odd = self.lframe % 3
         self.n_far = 0
         for l in list(self.larvae.values()):
             if l.id not in self.larvae:
@@ -4320,9 +4339,9 @@ class Game:
             ldt = dt
             if not l.ally_until and (int(l.x // HC), int(l.y // HC)) not in hot:
                 self.n_far += 1
-                if (l.id + odd) % 2:
+                if (l.id + odd) % 3:  # lointaine : un pas sur trois, avec un pas triple
                     continue
-                ldt = dt * 2
+                ldt = dt * 3
             l.atk_cd -= ldt
             if l.ally_until:
                 self.update_allied_larva(l, dt, now, grid)
@@ -4437,11 +4456,13 @@ class Game:
                 else:
                     l.x, l.y = nx, ny
                     l.a = math.atan2(dy, dx)
-            # séparation (distances au carré : la racine n'est calculée que pour les larves qui se chevauchent)
+            # séparation (distances au carré : la racine n'est calculée que pour les larves qui se chevauchent),
+            # un pas sur deux pour chaque larve (alternées), avec une poussée double
             px0, py0 = l.x, l.y
             lx, ly, lr = l.x, l.y, l.r
             cx, cy = int(lx // 100), int(ly // 100)
-            for ix in (cx - 1, cx, cx + 1):
+            sep = 0.5 if ldt > dt else 0.0 if (l.id + self.lframe) % 2 else 0.5
+            for ix in ((cx - 1, cx, cx + 1) if sep else ()):
                 for iy in (cy - 1, cy, cy + 1):
                     cell = grid.get((ix, iy))
                     if not cell:
@@ -4454,7 +4475,7 @@ class Game:
                         d2 = dx * dx + dy * dy
                         if 0 < d2 < m * m and o is not l:
                             d = math.sqrt(d2)
-                            k = (m - d) * 0.25 / d
+                            k = (m - d) * sep / d
                             lx += dx * k
                             ly += dy * k
             l.x = max(0, min(W, lx))
@@ -4911,17 +4932,40 @@ class Game:
         if not b["awake"]:
             b["awake"] = True
             self.announce("La Reine Larve s'éveille…", "#c78bff", "boss_roar")
+        enraged = b["hp"] < b["max"] * 0.4
+        L = self.threat_lvl
+        # défense rapprochée : jet d'eau en cône vers le joueur le plus proche, qui repousse loin (indépendant des attaques)
+        close = [p for p in near if dist(p.x, p.y, b["x"], b["y"]) < 620]
+        if close and now >= b.get("water_at", 0):
+            b["water_at"] = now + (2.6 if enraged else 3.8)
+            tgt = min(close, key=lambda p: dist(p.x, p.y, b["x"], b["y"]))
+            ox, oy = b["x"] - 120, b["y"]
+            a0 = math.atan2(tgt.y - oy, tgt.x - ox)
+            for p in near:
+                d_ = dist(p.x, p.y, ox, oy)
+                if d_ < 760 and abs(angdiff(math.atan2(p.y - oy, p.x - ox), a0)) < 0.5:
+                    pa = math.atan2(p.y - oy, p.x - ox)
+                    sp = 1500 * (1 - 0.4 * d_ / 760)
+                    p.dash = (math.cos(pa) * sp, math.sin(pa) * sp, now + 0.38, 0)  # repoussé, sans pouvoir résister
+                    self.hurt_player(p, 10 * (1 + 0.08 * L))
+            self.ev(e="cone", id=-1, x=round(ox), y=round(oy + 30), a=round(a0, 2), r=760, w=0.5, k="water")
+            self.ev(e="snd", s="spit", x=b["x"], y=b["y"])
         b["cd"] -= dt
         if b["cd"] > 0:
             return
-        shield = any(t["hp"] > 0 for t in self.towers)
-        enraged = b["hp"] < b["max"] * 0.4
         b["cd"] = (2.2 if enraged else 3.0)
-        pat = b["pattern"] % 3
+        pat = b["pattern"] % 4
         b["pattern"] += 1
-        self.ev(e="ba", k=pat)
-        L = self.threat_lvl
-        if pat == 0:
+        if pat == 3 and not close:  # couronne de projectiles : seulement quand on l'approche
+            pat = 0
+        self.ev(e="ba", k=min(pat, 2))
+        if pat == 3:  # couronne : projectiles dans toutes les directions (deux vagues décalées si enragée)
+            n = 18
+            for w_ in range(2 if enraged else 1):
+                for i in range(n):
+                    self.fire(b["x"] - 60, b["y"], (i + 0.5 * w_) * 2 * math.pi / n, 480 - 90 * w_, 2.4, 18 * (1 + 0.08 * L), "e", "acid", r=15)
+            self.ev(e="snd", s="spit", x=b["x"], y=b["y"])
+        elif pat == 0:
             tgt = random.choice(near)
             a0 = math.atan2(tgt.y - b["y"], tgt.x - b["x"])
             n = 9 if enraged else 7
@@ -5134,7 +5178,12 @@ class Game:
             return goal
         st = store.get(key)
         if not st or dist(st[0][0], st[0][1], goal[0], goal[1]) > 90 or now - st[2] > 2.0 or not st[1]:
-            st = store[key] = [goal, nv.path(x, y, goal[0], goal[1]), now]
+            if getattr(self, "path_budget", 1) <= 0:  # trop de recherches ce pas-ci : on garde l'ancien chemin (ou tout droit)
+                if not st or not st[1]:
+                    return goal
+            else:
+                self.path_budget -= 1
+                st = store[key] = [goal, nv.path(x, y, goal[0], goal[1], 4000), now]
         pts = st[1]
         if not pts:
             return goal
@@ -5510,6 +5559,15 @@ def send(writer, obj):
         pass
 
 
+def send_raw(writer, raw):
+    try:
+        if writer.transport.get_write_buffer_size() > 2_000_000:
+            return
+        writer.write(ws_text(writer, raw))
+    except Exception:
+        pass
+
+
 def broadcast(obj):
     raw = json.dumps(obj, separators=(",", ":")).encode()
     for w in list(CLIENTS):
@@ -5563,6 +5621,43 @@ def shared_cells():
     return cells_of(pts)
 
 
+def split_shared(snap, shared):
+    """une fois par instantané : larves et événements vus par toute l'équipe (communs à tous les joueurs), et le reste
+    avec sa cellule (que chaque joueur ne voit que s'il est assez près lui-même)"""
+    C = VIS_CELL
+    ls_in, ls_out, ev_in, ev_out = [], [], [], []
+    for l in snap["l"]:
+        c = (int(l[2] // C), int(l[3] // C))
+        if (l[6] & 8) or c in shared:
+            ls_in.append(l)
+        else:
+            ls_out.append((l, c))
+    for e in snap["ev"]:
+        if e.get("e") in GLOBAL_EVENTS or "x" not in e:
+            ev_in.append(e)
+            continue
+        c = (int(e["x"] // C), int(e["y"] // C))
+        if c in shared:
+            ev_in.append(e)
+        else:
+            ev_out.append((e, c))
+    return ls_in, ls_out, ev_in, ev_out
+
+
+def filtered_snapshot_fast(snap, me, split):
+    """comme filtered_snapshot, à partir de la répartition commune (split_shared) : seul le surplus est testé"""
+    if me.ch["fog"]:
+        return snap
+    ls_in, ls_out, ev_in, ev_out = split
+    own = cells_of([(me.x, me.y, NEAR_SELF)])
+    own_ev = cells_of([(me.x, me.y, EV_RANGE)])
+    base = base_cells() if me.seated else ()
+    out = dict(snap)
+    out["l"] = ls_in + [l for (l, c) in ls_out if c in own or c in base] if ls_out else ls_in
+    out["ev"] = ev_in + [e for (e, c) in ev_out if c in own_ev or c in base] if ev_out else ev_in
+    return out
+
+
 def filtered_snapshot(snap, me, shared):
     """ne garde que les larves et événements dans la zone vue par l'équipe (grille de cellules : O(1) par larve)"""
     if me.ch["fog"]:  # cheat : pas de brouillard de guerre
@@ -5589,6 +5684,27 @@ def filtered_snapshot(snap, me, shared):
 # Le client reconstitue la liste complète.
 LSTATE = {}  # writer -> {"n": instantanés depuis le dernier complet, "m": {id: [id, type, x, y, angle, pv, état]}}
 LARVA_KEYFRAME = 30  # un instantané complet toutes les 30 (2 s à 15 Hz)
+
+
+SNAPC = {}  # instantané du pas en cours, partagé par toutes les connexions
+
+
+def encode_snapshot(g, p, st):
+    """octets JSON de l'instantané pour un joueur : filtré par sa vue, larves en différentiel"""
+    if "snap" not in SNAPC:
+        snap = g.snapshot()
+        SNAPC["snap"], SNAPC["shared"] = snap, shared_cells()
+        SNAPC["split"] = split_shared(snap, SNAPC["shared"])
+        # tout sauf les larves et les événements est identique pour tous : encodé une seule fois par instantané
+        SNAPC["common"] = json.dumps({k: v for k, v in snap.items() if k not in ("l", "ev")}, separators=(",", ":")).encode()[:-1]
+    out = larva_delta(st, filtered_snapshot_fast(SNAPC["snap"], p, SNAPC["split"]))
+    per = json.dumps({k: out[k] for k in ("l", "ld", "lv", "lr", "ev") if k in out}, separators=(",", ":")).encode()
+    return SNAPC["common"] + b"," + per[1:]
+
+
+def end_snapshot(g):
+    SNAPC.clear()
+    g.events = []
 
 
 def larva_delta(st, snap):
@@ -6003,13 +6119,11 @@ async def game_loop():
             if GAME.phase in ("win", "lose"):
                 broadcast({"t": "end", "win": GAME.phase == "win", "time": round(GAME.time - GAME.t0), "threat": GAME.threat_lvl, "results": GAME.results()})
         if tick % SNAP_EVERY == 0 and CLIENTS:
-            snap = GAME.snapshot()
-            GAME.events = []
-            shared = shared_cells()
             for w, pid in list(CLIENTS.items()):
                 if pid in GAME.players:  # les fenêtres encore dans le menu ne reçoivent pas l'état du jeu
-                    send(w, larva_delta(LSTATE.setdefault(w, {}), filtered_snapshot(snap, GAME.players[pid], shared)))
+                    send_raw(w, encode_snapshot(GAME, GAME.players[pid], LSTATE.setdefault(w, {})))
                     send(w, GAME.private(GAME.players[pid]))
+            end_snapshot(GAME)
         delay = nxt - time.perf_counter()
         if delay < -0.5:
             nxt = time.perf_counter()

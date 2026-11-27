@@ -4,7 +4,13 @@
 // résolution puis agrandi (bords doux sans filtre de flou).
 let RAYS = 150;
 let FOG_SCALE = 0.25; // résolution du voile par rapport à l'écran (en pixels CSS)
-export function setFogQuality(q) { RAYS = q === 'basse' ? 90 : q === 'moyenne' ? 120 : 150; FOG_SCALE = q === 'basse' ? 0.17 : q === 'moyenne' ? 0.21 : 0.25; SOFT_PASSES = q === 'basse' ? [[1, 0.35], [0.94, 0.35], [0.86, 1]] : [[1, 0.2], [0.96, 0.22], [0.92, 0.28], [0.87, 1]]; MIST = q !== 'basse'; }
+export function setFogQuality(q) {
+  const lo = q === 'basse' || q === 'minimale';
+  RAYS = q === 'minimale' ? 64 : q === 'basse' ? 90 : q === 'moyenne' ? 120 : 150;
+  FOG_SCALE = q === 'minimale' ? 0.14 : q === 'basse' ? 0.17 : q === 'moyenne' ? 0.21 : 0.25;
+  SOFT_PASSES = q === 'minimale' ? [[1, 0.5], [0.88, 1]] : lo ? [[1, 0.35], [0.94, 0.35], [0.86, 1]] : [[1, 0.2], [0.96, 0.22], [0.92, 0.28], [0.87, 1]];
+  MIST = !lo;
+}
 let MIST = true;
 // brume : nappes de bruit doux qui dérivent lentement dans les zones non vues
 function mistTexture() {

@@ -8,9 +8,10 @@ de performance avant un commit.
 Sans --save, les résultats sont comparés à la référence : toute mesure plus de 15 % moins bonne est signalée,
 et le script se termine avec le code 1.
 
-Scénario serveur (graine fixe) : 4 joueurs, 6 mercenaires, menace 20, 60 s de jeu pour remplir la carte,
-puis 30 s mesurées. Les instantanés sont mesurés comme sur le réseau : larves en différentiel (complet toutes les
-2 s), puis compressés. « instantane_complet_ko » donne la taille d'un instantané complet, pour comparaison. Rendu : une partie en menace 20 sur le port 8091 (serveur lancé en --debug), puis la page se
+Scénario serveur (graine fixe) : 10 joueurs pilotés par l'IA (comme des mercenaires, toutes classes de départ),
+menace 20, 60 s de jeu pour remplir la carte, puis 30 s mesurées. Le réseau est mesuré comme en vrai, pour chacun
+des 10 joueurs : instantané filtré par sa vue, larves en différentiel (complet toutes les 2 s), état privé, puis
+compression. « reseau_ms » est son coût moyen par pas (15 Hz), « tick_ms » le total pas + réseau. « instantane_complet_ko » donne la taille d'un instantané complet, pour comparaison. Rendu : une partie en menace 20 sur le port 8091 (serveur lancé en --debug), puis la page se
 place au milieu des larves, brouillard coupé, et mesure 60 images. On relève le temps de pas (moyen, 95e centile, max), le nombre de larves, la taille d'un
 instantané en JSON et ce qu'il pèse une fois compressé comme sur le réseau (permessage-deflate avec dictionnaire).
 """
@@ -22,7 +23,7 @@ TMP = tempfile.mkdtemp(prefix="bd_bench_")
 os.environ["BD_PROGRESS"] = os.path.join(TMP, "progress.json")  # ne touche jamais data/progress.json
 TOLERANCE = 1.15
 OPTS = set(sys.argv[1:])  # gardé avant que l'import du serveur ne remplace sys.argv
-LOWER_IS_BETTER = ("pas_moyen_ms", "pas_p95_ms", "instantane_ko", "instantane_reseau_ko", "rendu_ms")
+LOWER_IS_BETTER = ("pas_moyen_ms", "pas_p95_ms", "reseau_ms", "tick_ms", "instantane_ko", "instantane_reseau_ko", "rendu_ms")
 
 
 def bench_server():
@@ -34,30 +35,40 @@ def bench_server():
     g = S.GAME
     random.seed(1)
     g.reset()
-    ps = [g.add_player(f"B{i}", c) for i, c in enumerate(["gunner", "tank", "healer", "radio"])]
+    g.add_player("B0", "gunner")
     g.start()
+    for q in list(g.players.values()):
+        del g.players[q.id]
     g.threat_lvl = 20
-    g.credits = 10 ** 6
-    ps[0].x, ps[0].y = S.VENDOR
-    for _ in range(6):
-        g.buy(ps[0], "mercs")
+    for k in range(10):  # 10 joueurs pilotés par l'IA
+        g.spawn_merc(k)
+    ps = list(g.players.values())
     dt = 1 / 30
     print("Serveur : 60 s de mise en place…", flush=True)
     for _ in range(30 * 60):
         g.step(dt)
         g.events = []
-    ts, sizes, wires, fulls = [], [], [], []
-    comp = zlib.compressobj(3, zlib.DEFLATED, -15, 8)
-    lstate = {}  # comme pour une connexion : larves en différentiel, instantané complet toutes les 2 s
+    ts, sizes, wires, fulls, nets = [], [], [], [], []
+    comps = {q.id: zlib.compressobj(3, zlib.DEFLATED, -15, 8) for q in ps}
+    lstates = {q.id: {} for q in ps}  # comme pour chaque connexion : larves en différentiel, complet toutes les 2 s
     print("Serveur : 30 s mesurées…", flush=True)
     for i in range(30 * 30):
         t0 = time.perf_counter()
         g.step(dt)
         ts.append(time.perf_counter() - t0)
         if i % S.SNAP_EVERY == 0:
+            t1 = time.perf_counter()
+            for q in ps:  # le travail réseau du serveur pour chacun des 10 joueurs
+                q_raw = S.encode_snapshot(g, q, lstates[q.id])
+                comps[q.id].compress(q_raw) + comps[q.id].flush(zlib.Z_SYNC_FLUSH)
+                pr = json.dumps(g.private(q), separators=(",", ":")).encode()
+                comps[q.id].compress(pr) + comps[q.id].flush(zlib.Z_SYNC_FLUSH)
+            nets.append(time.perf_counter() - t1)
+            S.end_snapshot(g)
             snap = g.snapshot()
             fulls.append(len(json.dumps(snap, separators=(",", ":"))))
-            raw = json.dumps(S.larva_delta(lstate, snap), separators=(",", ":")).encode()
+            raw = q_raw
+            comp = zlib.compressobj(3, zlib.DEFLATED, -15, 8)
             z = comp.compress(raw) + comp.flush(zlib.Z_SYNC_FLUSH)
             sizes.append(len(raw))
             wires.append(len(z))
@@ -69,6 +80,8 @@ def bench_server():
         "pas_moyen_ms": round(sum(ts) / n * 1000, 2),
         "pas_p95_ms": round(ts[int(n * 0.95)] * 1000, 2),
         "pas_max_ms": round(ts[-1] * 1000, 2),
+        "reseau_ms": round(sum(nets) / n * 1000, 2),
+        "tick_ms": round((sum(ts) + sum(nets)) / n * 1000, 2),
         "instantane_complet_ko": round(sum(fulls) / len(fulls) / 1024, 1),
         "instantane_ko": round(sum(sizes) / len(sizes) / 1024, 1),
         "instantane_reseau_ko": round(sum(wires) / len(wires) / 1024, 2),
