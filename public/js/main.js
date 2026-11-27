@@ -55,6 +55,10 @@ const CLASS_EXTRA = {
 <span><b style="color:#d9a8ff">Les trois</b> : réaction en chaîne, énormes dégâts dans une grande zone et étourdit 1 s</span>
 </span>`,
 };
+// liseré des Élites : silhouettes colorées (filtres mis en cache par image), du rouge au jaune
+const ELITE_RIM = ['brightness(0) invert(.5) sepia(1) saturate(60) hue-rotate(-20deg)', 'brightness(0) invert(.6) sepia(1) saturate(60) hue-rotate(0deg)',
+  'brightness(0) invert(1) sepia(1) saturate(30) hue-rotate(-50deg)', 'brightness(0) invert(1) sepia(1) saturate(30) hue-rotate(-30deg)',
+  'brightness(0) invert(1) sepia(1) saturate(30) hue-rotate(-15deg)'];
 const LSIZE = { larva_1dpf: 48, larva_3dpf: 56, larva_5dpf: 62, mutant_spitter: 66, mutant_brute: 110, mutant_artillery: 86 };
 
 // ------------------------------------------------------------------ assets
@@ -976,12 +980,31 @@ function renderShop() {
   if (!s || !S.shopItems) return;
   const up = s.up || {}, cr = s.cr || 0;
   $('shopCr').textContent = cr;
-  const html = S.shopItems.map((it) => {
+  // arbre d'achat : chaque objet a une position [colonne, étage] et peut demander un autre objet à un certain niveau
+  const CW = 196, RH = 156, BW = 176, BH = 128, by = (it) => it.pos || [0, 0];
+  const cols = Math.max(...S.shopItems.map((it) => by(it)[0])) + 1, rows = Math.max(...S.shopItems.map((it) => by(it)[1])) + 1;
+  const W = cols * CW, H = rows * RH + 34, X = (it) => by(it)[0] * CW + (CW - BW) / 2, Y = (it) => H - (by(it)[1] + 1) * RH + (RH - BH) / 2;
+  const nm = Object.fromEntries(S.shopItems.map((it) => [it.id, it]));
+  const open_ = (it) => !it.req || (up[it.req[0]] || 0) >= it.req[1];
+  let svg = '';
+  for (const it of S.shopItems) {
+    if (!it.req || !nm[it.req[0]]) continue;
+    const P = nm[it.req[0]], px = X(P) + BW / 2, py = Y(P), cx = X(it) + BW / 2, cy = Y(it) + BH, my = (py + cy) / 2;
+    if (!open_(it)) { // comme dans l'arbre de talents : la suite reste cachée, un petit pointillé signale qu'elle existe
+      if (open_(P)) svg += `<path class="stub" d="M${px},${py - 2} L${px},${py - 16}"/><circle cx="${px}" cy="${py - 22}" r="4"/>`;
+      continue;
+    }
+    svg += `<path class="on" d="M${px},${py} L${px},${my} L${cx},${my} L${cx},${cy + 6}"/>`;
+  }
+  const BR = [['Fortifications', 0, 3], ['Garnison', 3, 5], ['Reconnaissance', 5, 6]].filter(([, c0]) => c0 < cols);
+  const heads = BR.map(([n, c0, c1]) => `<div class="shead" style="left:${c0 * CW + 6}px;width:${(Math.min(c1, cols) - c0) * CW - 12}px">${n}</div>`).join('');
+  const html = `<div class="stree" style="width:${W}px;height:${H}px"><svg width="${W}" height="${H}">${svg}</svg>${heads}` + S.shopItems.filter(open_).map((it) => {
     const lvl = up[it.id] || 0, max = it.cost.length, done = lvl >= max, cost = done ? 0 : it.cost[lvl];
     const pips = max > 1 ? `<div class="pips">${Array.from({ length: max }, (_, k) => `<i class="${k < lvl ? 'f' : ''}"></i>`).join('')}</div>` : '';
     const btn = done ? '<button disabled>Acheté</button>' : `<button data-buy="${it.id}" ${cr < cost ? 'disabled' : ''}>${cost} 🧪</button>`;
-    return `<div class="sitem ${done ? 'done' : ''}"><div class="sinfo"><b>${esc(it.name)}</b>${pips}<small>${esc(it.desc)}</small></div>${btn}</div>`;
-  }).join('');
+    const st = done ? 'done' : cr >= cost ? 'can' : '';
+    return `<div class="sitem ${st}" title="${esc(it.desc)}" style="left:${X(it)}px;top:${Y(it)}px;width:${BW}px;height:${BH}px"><div class="sinfo"><b>${esc(it.name)}</b>${pips}<small>${esc(it.desc)}</small></div>${btn}</div>`;
+  }).join('') + '</div>';
   if (html !== S.shopHtml) { S.shopHtml = html; $('shopList').innerHTML = html; }
 }
 // ---------------------------------------------------------------- vue stratégique (Gérant)
@@ -2111,7 +2134,7 @@ function drawFish(name, x, y, w, ang, phase, amp, filter, alpha = 1, N = 7) {
 }
 
 function drawLarva(l, x, y, ang, now) {
-  const kind = S.kinds[l[1]], sz = (LSIZE[kind] || 50) * LS();
+  const kind = S.kinds[l[1]], elite = (l[6] & 512) ? 2 : (l[6] & 256) ? 1 : 0, sz = (LSIZE[kind] || 50) * LS() * (elite === 2 ? 1.4 : elite ? 1.2 : 1);
   const A = an('l' + l[0]);
   const frozen = l[6] & 1, slowed = l[6] & 2;
   if (A.hit && now - A.hit < 110) { x += (Math.random() - 0.5) * 5; y += (Math.random() - 0.5) * 3; }
@@ -2124,6 +2147,7 @@ function drawLarva(l, x, y, ang, now) {
   const hitAge = A.hit ? now - A.hit : 1e9;
   if (hitAge < 60) filter = 'brightness(0) invert(1)'; // flash blanc pur au moment du coup
   else if (hitAge < 110) filter = 'brightness(2.2) saturate(.3)';
+  else if (elite === 2) filter = 'sepia(1) saturate(3.2) hue-rotate(-38deg) brightness(.95)' + (filter ? ' ' + filter : ''); // Élite 2 : teinte rouge
   // écrasement / étirement : la larve s'allonge en filant et se tasse en ralentissant ; recul quand elle encaisse
   const dtf = Math.max(1, now - (A.lt || now - 16));
   const v = A.lx !== undefined ? Math.hypot(x - A.lx, y - A.ly) / dtf * 1000 : 0;
@@ -2133,7 +2157,13 @@ function drawLarva(l, x, y, ang, now) {
   if (hitAge < 140) { const kb = Math.sin(hitAge / 140 * Math.PI); st *= 1 - 0.12 * kb; x -= Math.cos(ang) * kb * (kind === 'mutant_brute' ? 6 : 3); y -= Math.sin(ang) * kb * (kind === 'mutant_brute' ? 6 : 3); }
   const deform = QUAL !== 'basse' && Math.abs(st - 1) > 0.01;
   if (deform) { ctx.save(); ctx.translate(x, y); ctx.rotate(ang); ctx.scale(st, 1 / Math.sqrt(st)); ctx.rotate(-ang); ctx.translate(-x, -y); }
-  drawFish(kind, x, y, sz, ang, A.ph, frozen || QUAL === 'basse' ? 0 : sz * 0.09, filter, 1, QUAL === 'haute' ? 7 : QUAL === 'moyenne' ? 4 : 1);
+  const amp_ = frozen || QUAL === 'basse' ? 0 : sz * 0.09, nseg = QUAL === 'haute' ? 7 : QUAL === 'moyenne' ? 4 : 1;
+  if (elite) { // liseré des Élites : silhouette colorée qui passe du rouge à l'orange puis au jaune (plus épaisse pour l'Élite 2)
+    const sil = ELITE_RIM[Math.round((Math.sin(now / 260 + l[0]) + 1) * 2)]; // rouge → orange → jaune → orange → rouge
+    const w = elite === 2 ? 3.2 : 1.8;
+    for (const [ox, oy] of [[w, 0], [-w, 0], [0, w], [0, -w]]) drawFish(kind, x + ox, y + oy, sz, ang, A.ph, amp_, sil, 1, nseg);
+  }
+  drawFish(kind, x, y, sz, ang, A.ph, amp_, filter, 1, nseg);
   if (deform) ctx.restore();
   if (frozen) { ctx.strokeStyle = 'rgba(200,245,255,.8)'; ctx.lineWidth = 2; ctx.strokeRect(x - sz * 0.45, y - sz * 0.3, sz * 0.9, sz * 0.6); }
   if (l[6] & 8) { ctx.strokeStyle = '#7dff8a'; ctx.lineWidth = 3; ctx.beginPath(); ctx.ellipse(x, y + sz * 0.15, sz * 0.5, sz * 0.2, 0, 0, 7); ctx.stroke(); label('allié', x, y - sz * 0.62, '#7dff8a', 11); }

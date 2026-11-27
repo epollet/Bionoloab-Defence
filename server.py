@@ -69,17 +69,19 @@ SHOP_INTERIOR = [
     ("deco_barrel", SHOP_C[0] + 190, SHOP_C[1] + 75, 46, None),
     ("deco_barrel", SHOP_C[0] - 190, SHOP_C[1] + 75, 46, None),
 ]
+# arbre d'achat : « req » = [objet, niveau] à avoir acheté avant ; « pos » = [colonne, étage] (étage 0 en bas)
+# branches : Fortifications (portes, glu, tourelles, anti-aérien, mortiers), Garnison (gardes, recrues, mercenaires), Reconnaissance
 SHOP_ITEMS = [
-    {"id": "gates", "name": "Portes renforcées", "desc": "+40% de vie pour toutes les portes, réparées à neuf", "cost": [120, 260, 450]},
-    {"id": "recruits", "name": "Recrues", "desc": "Un 2e garde dans chaque tour de guet", "cost": [300]},
-    {"id": "vets", "name": "Gardes vétérans", "desc": "Gardes : +35% de dégâts et +20% de cadence par niveau", "cost": [150, 300, 500]},
-    {"id": "dturret", "name": "Tourelles de muraille", "desc": "Tourelles automatiques : +30% de dégâts et +20% de cadence par niveau", "cost": [150, 300, 500]},
-    {"id": "dmore", "name": "Tourelles supplémentaires", "desc": "Une 2e tourelle automatique à chaque porte", "cost": [250]},
-    {"id": "daa", "name": "Batteries anti-aériennes", "desc": "Niv. 1 : un canon anti-aérien derrière chaque porte intérieure (abat 85% des obus de mortier). Niv. suivants : précision 90/95/99% et +20% de cadence", "cost": [250, 200, 350, 500]},
-    {"id": "dmortar", "name": "Mortiers de défense", "desc": "Niv. 1 : un mortier derrière chaque porte intérieure (bombarde les groupes de larves). Niv. suivants : +30% de dégâts, +15% de rayon et +15% de cadence", "cost": [300, 250, 400, 600]},
-    {"id": "goo", "name": "Glu sur le chemin", "desc": "2 flaques de glu au-delà du mur extérieur ralentissent fortement les larves", "cost": [100, 200, 350]},
-    {"id": "vision", "name": "Longue-vue", "desc": "+15% de portée de vue pour toute l'équipe par niveau", "cost": [120, 240, 400]},
-    {"id": "mercs", "name": "Mercenaire", "desc": "Un allié IA rejoint l'équipe, avance sur le chemin et combat avec vous", "cost": [500, 700, 900, 1100, 1300, 1500]},
+    {"id": "gates", "name": "Portes renforcées", "desc": "+40% de vie pour toutes les portes, réparées à neuf", "cost": [120, 260, 450], "pos": [1, 0]},
+    {"id": "recruits", "name": "Recrues", "desc": "Un 2e garde dans chaque tour de guet", "cost": [300], "req": ["vets", 1], "pos": [3, 1]},
+    {"id": "vets", "name": "Gardes vétérans", "desc": "Gardes : +35% de dégâts et +20% de cadence par niveau", "cost": [150, 300, 500], "pos": [3, 0]},
+    {"id": "dturret", "name": "Tourelles de muraille", "desc": "Tourelles automatiques : +30% de dégâts et +20% de cadence par niveau", "cost": [150, 300, 500], "req": ["gates", 2], "pos": [1, 1]},
+    {"id": "dmore", "name": "Tourelles supplémentaires", "desc": "Une 2e tourelle automatique à chaque porte", "cost": [250], "req": ["dturret", 2], "pos": [2, 2]},
+    {"id": "daa", "name": "Batteries anti-aériennes", "desc": "Niv. 1 : un canon anti-aérien derrière chaque porte intérieure (abat 85% des obus de mortier). Niv. suivants : précision 90/95/99% et +20% de cadence", "cost": [250, 200, 350, 500], "req": ["dturret", 1], "pos": [1, 2]},
+    {"id": "dmortar", "name": "Mortiers de défense", "desc": "Niv. 1 : un mortier derrière chaque porte intérieure (bombarde les groupes de larves). Niv. suivants : +30% de dégâts, +15% de rayon et +15% de cadence", "cost": [300, 250, 400, 600], "req": ["daa", 2], "pos": [1, 3]},
+    {"id": "goo", "name": "Glu sur le chemin", "desc": "2 flaques de glu au-delà du mur extérieur ralentissent fortement les larves", "cost": [100, 200, 350], "req": ["gates", 1], "pos": [0, 1]},
+    {"id": "vision", "name": "Longue-vue", "desc": "+15% de portée de vue pour toute l'équipe par niveau", "cost": [120, 240, 400], "pos": [5, 0]},
+    {"id": "mercs", "name": "Mercenaire", "desc": "Un allié IA rejoint l'équipe, avance sur le chemin et combat avec vous", "cost": [500, 700, 900, 1100, 1300, 1500], "req": ["vets", 2], "pos": [4, 1]},
 ]
 
 def ai_swap(tid, alt, tree):
@@ -529,18 +531,29 @@ HEALER_DESC = {
 }
 
 
+# Cryogéniste et Ingénieur : même cheminement que le Biomédic. Au centre, le contrôle (Cryogéniste : Grenade cryo,
+# Gel ou Stalagmites, Mur de glace, Blizzard) ou la défense (Ingénieur : Tourelle, Réparation ou Barricade, Mine,
+# Surcharge) avec Vitalité, le talent de classe (Hypothermie / Logistique), Récupération, Robustesse, Célérité ; à
+# droite, les dégâts (Lance de glace, Glissade, Comète de glace ; Grenade à clous, Charge de démolition, Méga-tourelle)
+# avec Puissance, Cadence, Précision et l'évolution du clic gauche.
+SAME_AS_HEALER = ("cryo", "engineer")
+
+
 def talent_tree(cls):
     t = talent_tree_gen(cls)
-    if cls == "healer":  # arbre du Biomédic : prérequis et placement propres
+    if cls == "healer" or cls in SAME_AS_HEALER:  # arbre fait à la main : prérequis et placement propres
+        pid = CLASS_TALENTS[cls][3][0]  # talent de classe, à la place de la Thérapie du Biomédic
+        lay = {(pid if k == "healp" else k): v for k, v in HEALER_LAYOUT.items()}
+        req = {(pid if k == "healp" else k): ((pid if v[0] == "healp" else v[0]), v[1]) for k, v in HEALER_REQ.items()}
         for td in t:
-            if td["id"] in HEALER_REQ:
-                td["req"], td["reqr"] = HEALER_REQ[td["id"]]
-            if td["id"] in HEALER_LAYOUT:
-                x, row, mir = HEALER_LAYOUT[td["id"]]
+            if td["id"] in req:
+                td["req"], td["reqr"] = req[td["id"]]
+            if td["id"] in lay:
+                x, row, mir = lay[td["id"]]
                 td["pos"] = [x, row]
                 if mir:
                     td["mir"] = True
-            if td["id"] in HEALER_DESC:
+            if cls == "healer" and td["id"] in HEALER_DESC:
                 td["max"], td["desc"] = HEALER_DESC[td["id"]]
         return t
     if cls == "tank":  # arbre du Rempart : prérequis et placement propres
@@ -811,6 +824,30 @@ TOWER_TOP = 360  # hauteur de la tour en coordonnées du sol (vue inclinée : le
 def tower_dist(t, x, y):
     """distance au corps de la tour (segment vertical du pied jusqu'au sommet)"""
     return dist(x, y, t["x"], min(max(y, t["y"] - TOWER_TOP), t["y"] + 10))
+
+
+THREAT_SPEED = 1.25  # vitesse de montée de la menace (×1,25 depuis la refonte des arbres)
+
+
+# Élites (voir Game.spawn) : une Élite vaut 5 larves, une Élite 2 en vaut 15 (3 Élites)
+ELITE_LVL, ELITE2_LVL = 3, 12  # menace à partir de laquelle apparaissent les Élites, puis les Élites 2
+
+
+def elite_cap(L):
+    """nombre de corps maximum d'un groupe de larves (le surplus devient des Élites)"""
+    return 99 if L < ELITE_LVL else 10 + L // 3
+ELITE_MUL = {1: dict(hp=4.0, dmg=2.2, xp=5, r=1.2), 2: dict(hp=11.0, dmg=4.0, xp=15, r=1.4)}
+
+
+def make_elite(l, e):
+    m = ELITE_MUL[e]
+    l.elite = e
+    l.max_hp *= m["hp"]
+    l.hp = l.max_hp
+    l.dmg *= m["dmg"]
+    l.xp *= m["xp"]
+    l.tp *= m["xp"]  # menace et points de recherche à la mort : comme les larves qu'elle remplace
+    l.r *= m["r"]
 
 
 def threat_for(L):
@@ -2011,6 +2048,7 @@ class Larva(Ent):
         self.slow_until = 0
         self.slow_f = 1
         self.poison_until, self.poison_dps, self.poison_owner = 0, 0, None
+        self.elite = 0  # 1 = Élite, 2 = Élite 2
         self.poison_acc, self.poison_tick = 0, 0  # dégâts de poison cumulés depuis le dernier chiffre affiché
         self.sick_until, self.sick_by = 0, None  # Épidémie
         self.frozen_until = 0
@@ -2245,7 +2283,7 @@ class Game:
             self.level_up(p)
 
     def add_threat(self, pts):
-        self.threat_pts += pts / 1.5
+        self.threat_pts += pts / 1.5 * THREAT_SPEED
         while self.threat_pts >= threat_for(self.threat_lvl):
             self.threat_pts -= threat_for(self.threat_lvl)
             self.threat_lvl += 1
@@ -4069,12 +4107,31 @@ class Game:
         rq = self.routes[route_k][wp0]
         if on_path and not self.spawn_safe(rq[0], rq[1]):
             on_path = False  # trop près d'un joueur : le groupe sort de la mer à la place
+        # Élites : plutôt que d'ajouter toujours plus de larves (ce qui charge le serveur), le groupe garde un nombre de
+        # corps limité (elite_cap) ; au-delà, 5 larves du type le plus nombreux deviennent une Élite, et (menace 12+)
+        # 3 Élites d'un même type deviennent une Élite 2. La masse totale du groupe ne change pas.
+        n = {}  # type -> [normales, élites, élites 2]
         for _ in range(group):
             k = random.choices(kinds, weights)[0]
+            n.setdefault(k, [0, 0, 0])[0] += 1
+        cap = elite_cap(L)
+        while sum(map(sum, n.values())) > cap:
+            k = max(n, key=lambda k_: n[k_][0])
+            if n[k][0] >= 5:
+                n[k][0] -= 5; n[k][1] += 1
+                continue
+            break
+        for c in n.values():  # menace 12+ : 3 Élites d'un même type → une Élite 2
+            while L >= ELITE2_LVL and c[1] >= 3:
+                c[1] -= 3; c[2] += 1
+        todo = [(k, e) for k, c in n.items() for e in (0, 1, 2) for _ in range(c[e])]
+        for k, e in todo:
             if on_path:
-                self.spawn_on_path(k, wp0 + random.randint(-3, 3), route_k)
+                l = self.spawn_on_path(k, wp0 + random.randint(-3, 3), route_k)
             else:
-                self.spawn_larva(k, route_k)
+                l = self.spawn_larva(k, route_k)
+            if e:
+                make_elite(l, e)
 
     def update_front(self):
         """mémorise la progression de l'équipe vers la mer (index du tronc le plus bas jamais atteint)"""
@@ -4890,6 +4947,8 @@ class Game:
         lvl = self.up[item_id]
         if lvl >= len(it["cost"]) or self.credits < it["cost"][lvl]:
             return
+        if it.get("req") and self.up[it["req"][0]] < it["req"][1]:  # arbre d'achat : branche pas encore ouverte
+            return
         self.credits -= it["cost"][lvl]
         self.up[item_id] = lvl + 1
         if item_id in ("dmore", "daa", "dmortar"):
@@ -5313,6 +5372,7 @@ class Game:
             if l.reprog_until > now: f |= 32
             if l.poison_until > now: f |= 64
             if l.sick_until > now: f |= 128
+            if l.elite: f |= 256 if l.elite == 1 else 512
             ls.append([l.id, KIND_IDX[l.kind], round(l.x), round(l.y), round(l.a, 1), round(100 * l.hp / l.max_hp), f])
         return {
             "t": "s", "time": round(now - self.t0, 1), "phase": self.phase,
@@ -5779,6 +5839,8 @@ def handle_msg(writer, msg):
             p.x, p.y = float(msg["tp"][0]), float(msg["tp"][1])
         if "nofog" in msg:  # debug : brouillard coupé (banc d'essai du rendu)
             p.ch["fog"] = True
+        if "god" in msg:  # debug : invincible et ignoré des larves (captures au milieu des vagues)
+            p.ch["god"] = p.ch["hide"] = True
         if "front" in msg and GAME.larvae:  # debug : au milieu des larves (banc d'essai du rendu)
             ls_ = [l for l in GAME.larvae.values() if not l.ally_until]
             l_ = sorted(ls_, key=lambda l: l.x)[len(ls_) // 2]

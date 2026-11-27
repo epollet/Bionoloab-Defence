@@ -35,7 +35,8 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 
 - Les larves sortent de la mer et remontent le chemin jusqu'aux 3 portes, puis au Bionolab, qu'elles attaquent par le mur est, entre les deux balcons. Si le labo tombe, c'est perdu.
 - Une larve près d'une porte encore debout s'attaque d'abord à la porte plutôt qu'aux joueurs, gardes ou tourelles qui sont derrière. Les crachats et les zones des tirs ennemis endommagent aussi les portes et le labo.
-- Tuer des larves fait monter la **menace**, et le temps aussi. Avec elle viennent des larves plus nombreuses et plus fortes : 1dpf, puis 3dpf et 5dpf. Ensuite arrivent les mutations : cracheurs verts au niveau 10, blindés (brutes) au niveau 15, mortiers (artilleurs) au niveau 20.
+- Tuer des larves fait monter la **menace**, et le temps aussi (25 % plus vite qu'à l'origine, réglé par `THREAT_SPEED`). Avec elle viennent des larves plus nombreuses et plus fortes : 1dpf, puis 3dpf et 5dpf. Ensuite arrivent les mutations : cracheurs verts au niveau 10, blindés (brutes) au niveau 15, mortiers (artilleurs) au niveau 20.
+- **Élites** : plutôt que d'envoyer toujours plus de larves (ce qui charge le serveur), un groupe garde un nombre de corps limité (10 + menace ÷ 3, à partir de la menace 3). Au-delà, 5 larves du type le plus nombreux sont remplacées par une **Élite** : PV ×4, dégâts ×2,2, un peu plus grosse, et qui rapporte autant d'expérience, de recherche et de menace que les 5 larves. Elle porte un liseré qui passe du rouge à l'orange puis au jaune. À partir de la menace 12, 3 Élites d'un même type deviennent une **Élite 2** (PV ×11, dégâts ×4, vaut 15 larves) : liseré plus épais et teinte rouge. Exemples par groupe : menace 10, environ 11 corps dont 2 Élites, pour 19 larves ; menace 40, environ 19 corps dont 4 Élites et 1 Élite 2, pour 49 larves.
 - **5 crêtes rocheuses** barrent la carte de haut en bas. Le seul passage est la brèche du chemin, gardée par **2 tours zebrafish** : 10 tours au total. Chaque tour détruite fait monter la menace. Tant qu'il en reste une, la **Reine Larve** dans la mer est invulnérable. La tuer donne la victoire.
 - **Apparition des larves** : elles sortent de la mer près de la Reine Larve, ou surgissent sur le chemin uniquement dans la zone que l'équipe n'a jamais atteinte (environ 1600 u. devant le joueur le plus avancé, jamais à moins de 1400 u. d'un joueur). Seule la vague du début est déjà en route sur le chemin.
 - **Cours d'eau** : jusqu'à 3 rivières jaillissent d'une source dans les rochers, au nord, et se perdent dans un gouffre plus au sud. Leur largeur varie, l'eau s'écoule vers le gouffre et les berges sont bordées de sable, de galets, de roseaux et de fougères. On ne peut pas les traverser à pied, sauf par le **pont en bois** posé sur toute la largeur d'eau là où le chemin les croise.
@@ -95,6 +96,11 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 Au nord du labo, le **marchand Gérard** vend des améliorations. Approche-toi de lui dans la boutique et appuie sur **E**.
 
 Les **points de recherche** 🧪 sont **communs** à toute l'équipe. Chaque larve tuée en rapporte (plus pour les grosses), une tour détruite en rapporte 80, et la partie démarre avec 100 points. Chaque achat est annoncé à tous.
+
+**Arbre d'achat** : les améliorations sont rangées en trois branches, de bas en haut. Comme dans l'arbre de talents, un objet reste **caché** tant que l'objet qui le précède n'est pas acheté au niveau voulu ; un petit pointillé au-dessus d'un objet signale seulement qu'une suite existe. Un objet qu'on peut s'offrir tout de suite est entouré de vert.
+- **Fortifications** : Portes renforcées. Au niveau I, elles ouvrent la Glu sur le chemin ; au niveau II, les Tourelles de muraille. Tourelles de muraille I ouvre les Batteries anti-aériennes, et II les Tourelles supplémentaires. Batteries anti-aériennes II ouvre les Mortiers de défense.
+- **Garnison** : Gardes vétérans. Au niveau I, ils ouvrent les Recrues ; au niveau II, les Mercenaires.
+- **Reconnaissance** : Longue-vue.
 
 | Amélioration | Effet | Prix |
 |---|---|---|
@@ -162,6 +168,10 @@ On ne voit pas à l'avance quel personnage se cache derrière : une case suivant
 - **Champ d'adrénaline** : zone qui suit le Biomédic pendant 15 s ; les alliés à l'intérieur (lui compris) font +15 % de dégâts et tirent 15 % plus vite (jusqu'à 26 % avec les améliorations).
 - **Épidémie** : pulsation large autour de soi (rayon 420, +15 % par rang de maîtrise) ; les larves touchées tombent malades 3 s (léger poison, cercle violet). Une larve malade qui meurt explose (rayon 110, dégâts) et rend malades celles qui l'entourent : la contagion peut s'enchaîner. Les améliorations augmentent le rayon (jusqu'à 160) et les dégâts de l'explosion. Recharge 20 s.
 - Avec un point par niveau : clic droit au niveau 3, [1] au 6, [2] au 10, Sérum ricochet au 11, [3] au 15.
+
+**Arbres du Cryogéniste et de l'Ingénieur** : même cheminement que le Biomédic, aux mêmes niveaux (clic droit au 3, [1] au 6, [2] au 10, [3] au 15).
+- **Cryogéniste** : le contrôle au centre (Vitalité, Hypothermie, Récupération, Robustesse, Célérité ; Grenade cryo, Gel ou Stalagmites, Mur de glace, Blizzard), les dégâts à droite (Puissance, Cadence, Précision, Zéro absolu ; Lance de glace, Glissade, Comète de glace).
+- **Ingénieur** : la défense au centre (Vitalité, Logistique, Récupération, Robustesse, Célérité ; Tourelle, Réparation ou Barricade, Mine, Surcharge), l'attaque à droite (Puissance, Cadence, Précision, Riveteuse ; Grenade à clous, Charge de démolition, Méga-tourelle).
 
 **Arbre du Rempart** (fait à la main) :
 - **Côté défensif**, au centre : Coup de vapeur ouvre la Vitalité. Vitalité I ouvre le **Bouclier** (clic droit) ; Vitalité III ouvre le Blindage. Blindage I ouvre la touche [1] ; Blindage III ouvre la Robustesse. Robustesse III ouvre la **Parade** (3 % de chances par rang d'annuler entièrement un coup, 4 rangs) et la **Charge** (touche [2]). Parade IV ouvre le **Séisme** (touche [3]). Pas de Récupération pour le Rempart.

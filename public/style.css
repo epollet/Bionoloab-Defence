@@ -173,6 +173,17 @@ h2 { margin: 0 0 8px; }
 /* ---------- boutique ---------- */
 .credits { color: #ffe14d; font-size: 16px; }
 #shopList { display: flex; flex-direction: column; gap: 8px; margin: 10px 0; min-width: 560px; text-align: left; }
+#shopList .stree { position: relative; margin: 0 auto; }
+#shopList .stree svg { position: absolute; left: 0; top: 0; pointer-events: none; }
+#shopList .stree path { fill: none; stroke: rgba(160,200,210,.35); stroke-width: 4; stroke-dasharray: 8 6; }
+#shopList .stree path.on { stroke: #e8c070; stroke-dasharray: none; }
+#shopList .stree .shead { position: absolute; top: 0; height: 24px; line-height: 24px; text-align: center; font-weight: 800; color: #e8c070; border-bottom: 2px solid rgba(232,192,112,.35); letter-spacing: .5px; }
+#shopList .stree .sitem { position: absolute; box-sizing: border-box; flex-direction: column; align-items: stretch; gap: 6px; padding: 8px 10px; background: rgba(14,24,30,.96); }
+#shopList .stree .sitem .sinfo small { font-size: 11px; line-height: 1.25; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; }
+#shopList .stree .sitem button { font-size: 12px; padding: 4px 6px; }
+#shopList .stree path.stub { stroke: rgba(232,192,112,.7); stroke-width: 3; stroke-dasharray: 3 5; }
+#shopList .stree circle { fill: rgba(232,192,112,.7); }
+#shopList .stree .sitem.can { border-color: #b8ff6a; box-shadow: 0 0 12px rgba(184,255,106,.45); }
 .sitem { display: flex; align-items: center; gap: 14px; background: rgba(255,255,255,.05); border: 2px solid rgba(232,192,112,.3); border-radius: 12px; padding: 8px 12px; }
 .sitem.done { border-color: #7dff8a; opacity: .75; }
 .sinfo { flex: 1; display: flex; flex-direction: column; gap: 2px; }
@@ -384,3 +395,4 @@ h2 { margin: 0 0 8px; }
 /* arbre de talents : contour sombre sous chaque lien, pour lire les croisements */
 .tlinks path.under { stroke: rgba(5,12,16,.9); stroke-width: 7; fill: none; stroke-dasharray: none; }
 .trow-h.clip { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#shop .modal-box { max-width: 96vw; max-height: 92vh; overflow: auto; }
