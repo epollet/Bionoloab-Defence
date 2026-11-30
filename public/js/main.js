@@ -480,7 +480,7 @@ function handleEvent(e) {
         if (e.k === 'whirl' && Math.random() < 0.3) sfx.at('shoot_heavy', e.x, e.y, 0.3);
         break;
       }
-      const col = { geyser: '#bfe9ff', cluster: '#ffb347', bomblet: '#ffcf8a', molotov: '#ff7a2e', purge: '#f4f4f4', overheat: '#ff7a2e', barrel: '#ff8a3d', sticky: '#ffb347', jet: '#ffcf8a', firework: '#ffd34d', vapor: '#f0f0ff', gel: '#8fe8ff', acidcloud: '#a6ff3c', chain: '#c78bff', mutation: '#7dff8a', clone: '#3fe0d0', flask0: '#ff5d4d', flask1: '#4d9bff', flask2: '#5dd65d', flaskall: '#d9a8ff', pcloud0: '#ff6b6b', pcloud1: '#5aa0ff', pcloud2: '#7dff8a', cryonade: '#bff4ff', grenade: '#ffb347', mortar: '#b07bff', slam: '#e8d9a8', freeze: '#aef3ff', tower: '#7fd7ff', gate: '#ffb347', boss: '#ff7ad9', lab: '#ff5d5d', small: '#ccc' }[e.k] || '#fff';
+      const col = { flare: '#ffd27a', geyser: '#bfe9ff', cluster: '#ffb347', bomblet: '#ffcf8a', molotov: '#ff7a2e', purge: '#f4f4f4', overheat: '#ff7a2e', barrel: '#ff8a3d', sticky: '#ffb347', jet: '#ffcf8a', firework: '#ffd34d', vapor: '#f0f0ff', gel: '#8fe8ff', acidcloud: '#a6ff3c', chain: '#c78bff', mutation: '#7dff8a', clone: '#3fe0d0', flask0: '#ff5d4d', flask1: '#4d9bff', flask2: '#5dd65d', flaskall: '#d9a8ff', pcloud0: '#ff6b6b', pcloud1: '#5aa0ff', pcloud2: '#7dff8a', cryonade: '#bff4ff', grenade: '#ffb347', mortar: '#b07bff', slam: '#e8d9a8', freeze: '#aef3ff', tower: '#7fd7ff', gate: '#ffb347', boss: '#ff7ad9', lab: '#ff5d5d', small: '#ccc' }[e.k] || '#fff';
       S.fx.push({ k: 'ring', x: e.x, y: e.y, r: e.r, c: col, t0: now, d: 450 });
       burst(e.x, e.y, col, Math.min(40, 8 + e.r / 8), e.r * 2);
       { // lumière de l'explosion et trace au sol selon le type
@@ -1753,6 +1753,7 @@ function render(now) {
   for (const u of b.un || []) { const hi = !!(u[7] || u[9]); viewers.push({ id: 'u' + u[0], x: u[2], y: u[3], aim: 0, cone: false, high: hi, rad: hi ? (u[9] >= 2 ? 620 * HIGH_BONUS : 620) : 420 }); }
   // vue stratégique du gérant : on voit aussi autour de toutes nos installations (labo, boutique, murailles, portes, tours de guet)
   if (S.rts) for (const v of rtsStaticViewers(m)) viewers.push(v);
+  for (const z of b.z) if (z[1] === 'flare') viewers.push({ id: 'z' + z[0], x: z[2], y: z[3], aim: 0, cone: false, high: true, rad: z[4] * 1.8 });
   S.fog.visionMul = teamVision();
   S.fog.off = !!(S.me && S.me.ch && S.me.ch.fog);
   if (!S.fog.off) S.fog.update(viewers, b);
@@ -1782,6 +1783,36 @@ function render(now) {
       ctx.fillStyle = gp; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, 0, 0, 7); ctx.fill();
       for (let i = 0; i < 3; i++) { const t_ = (now / 900 + i / 3 + x * 0.01) % 1, ox_ = Math.sin(i * 2.1 + x) * r * 0.45, oy_ = Math.cos(i * 1.7 + y) * r * 0.3;
         ctx.strokeStyle = `rgba(170,255,120,${0.6 * (1 - t_)})`; ctx.lineWidth = 2; ctx.beginPath(); ctx.arc(x + ox_, y + oy_ - t_ * 14, 3 + t_ * 5, 0, 7); ctx.stroke(); }
+      continue;
+    }
+    if (k === 'flare') { // fusée éclairante : halo chaud et vacillant, fusée rouge au centre
+      const fl_ = 0.85 + Math.sin(now / 70 + x) * 0.08 + Math.sin(now / 23) * 0.05;
+      const gf = ctx.createRadialGradient(x, y, 0, x, y, r * fl_);
+      gf.addColorStop(0, 'rgba(255,240,200,.6)'); gf.addColorStop(0.45, 'rgba(255,150,80,.26)'); gf.addColorStop(1, 'rgba(255,90,60,0)');
+      ctx.fillStyle = gf; ctx.beginPath(); ctx.ellipse(x, y, r * fl_, r * fl_ * 0.75, 0, 0, 7); ctx.fill();
+      ctx.strokeStyle = 'rgba(255,120,80,.45)'; ctx.lineWidth = 2; ctx.setLineDash([6, 12]); ctx.lineDashOffset = now / 50;
+      ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, 0, 0, 7); ctx.stroke(); ctx.setLineDash([]);
+      ctx.fillStyle = '#fff1d0'; ctx.beginPath(); ctx.arc(x, y, 7, 0, 7); ctx.fill();
+      ctx.fillStyle = 'rgba(255,70,50,.9)'; ctx.beginPath(); ctx.arc(x, y, 4, 0, 7); ctx.fill();
+      if (!LOWQ && Math.random() < 0.2) burst(x, y - 6, '#ffd27a', 1, 70);
+      continue;
+    }
+    if (k === 'firenado') { // tornade de feu : entonnoir d'anneaux de flammes qui tournent, plus large en haut
+      ctx.fillStyle = 'rgba(255,110,30,.14)'; ctx.beginPath(); ctx.ellipse(x, y, r * 2.2, r * 1.65, 0, 0, 7); ctx.fill();
+      const gb = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gb.addColorStop(0, 'rgba(255,230,150,.75)'); gb.addColorStop(1, 'rgba(255,90,20,0)');
+      ctx.fillStyle = gb; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.6, 0, 0, 7); ctx.fill();
+      const nL = LOWQ ? 6 : 11, H = r * 2.4;
+      ctx.lineCap = 'round';
+      for (let j = 0; j < nL; j++) {
+        const f_ = j / (nL - 1), rr = r * (0.18 + 0.62 * f_), yy = y - f_ * H + Math.sin(now / 160 + j) * 4, xx = x + Math.sin(now / 260 + f_ * 3) * r * 0.18 * f_;
+        const a0 = now / (90 + 20 * f_) + j * 0.9;
+        ctx.strokeStyle = `rgba(255,${Math.round(200 - 140 * f_)},${Math.round(60 - 40 * f_)},${0.85 - 0.4 * f_})`;
+        ctx.lineWidth = 7 + 6 * (1 - f_);
+        ctx.beginPath(); ctx.ellipse(xx, yy, rr, rr * 0.32, 0, a0, a0 + 4.2); ctx.stroke();
+      }
+      ctx.lineCap = 'butt';
+      if (!LOWQ && Math.random() < 0.5) burst(x + (Math.random() - .5) * r, y - Math.random() * H, '#ff9a3c', 1, 120);
       continue;
     }
     if (k === 'adren') { // champ d'adrénaline : anneau orange qui suit le Biomédic

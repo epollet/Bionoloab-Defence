@@ -396,6 +396,9 @@ ALT_SKILLS = {
     "engineer": [("Barricade", "mur de métal très résistant qui bloque les larves.", "icon_barricade", 14, "vit", 2),
                  ("Charge de démolition", "bombe lancée au curseur qui explose après un court délai (dégâts doublés contre les tours).", "icon_demolition", 10, "pow", 2),
                  ("Méga-tourelle", "tourelle lourde temporaire (12 s) qui tire très vite.", "icon_megaturret", 28, "turrets", 2)],
+    "pyro": [("Mur de flammes", "trace au curseur une ligne de feu de 400 px en travers de la visée, pendant 6 s : les larves qui la franchissent brûlent.", "icon_firewall", 14, "aspd", 2),
+             ("Surpression", "pendant 5 s, le réservoir ne se vide plus et le faisceau du lance-flammes est 30 % plus long et plus large.", "icon_overpressure", 18, "spd", 2),
+             ("Tornade de feu", "une tornade de feu avance lentement vers le curseur pendant 6 s : elle brûle tout sur son passage, aspire les petites larves et embrase le sol.", "icon_firenado", 24, "pow", 4)],
 }
 # clic droit au choix (classes de départ) : (nom, description, icône, recharge)
 ALT_RMB = {
@@ -404,6 +407,7 @@ ALT_RMB = {
     "healer": ("Grenade de poison", "lancée au curseur : empoisonne les larves touchées (dégâts pendant 4 s) et les ralentit ; laisse un nuage toxique 3 s. Recharge 7 s.", "icon_poisonnade", 7),
     "cryo": ("Lance de glace", "traverse 4 larves (34 dégâts) et les ralentit fortement 1,5 s. Recharge 4 s.", "icon_icelance", 4),
     "engineer": ("Grenade à clous", "explose au curseur (30 dégâts) et projette 14 clous tout autour (12 dégâts). Recharge 7 s.", "icon_nailbomb", 7),
+    "pyro": ("Fusée éclairante", "tirée au curseur : éclaire une large zone pendant 8 s (toute l'équipe y voit, même derrière les murs) ; les larves qui s'y trouvent subissent +25 % de dégâts de feu. Recharge 9 s.", "icon_flare", 9),
 }
 SECTIONS = [("tech", "Techniques"), ("pow", "Puissance"), ("end", "Endurance"), ("cad", "Cadence, recharge & vue")]
 
@@ -434,6 +438,7 @@ ALT_UPG_DESC = {
                "Explosion d'une larve malade : rayon 110 → 127 / 143 / 160 px, dégâts +25 / 50 / 75 %."],
     "cryo": ["Dégâts des stalagmites : +25 / 50 / 75 %.", "Vitesse (donc distance) de la glissade : +10 / 20 / 30 %.", "Dégâts de la comète : +25 / 50 / 75 %."],
     "engineer": ["Barricade : solidité +25 / 50 / 75 %, durée 14 s → 15,7 / 17,1 / 18,5 s.", "Dégâts de la charge de démolition : +25 / 50 / 75 %.", "Méga-tourelle : PV et dégâts +25 / 50 / 75 %."],
+    "pyro": ["Mur de flammes : dégâts +25 / 50 / 75 %, durée 6 s → 7 / 8 / 9 s.", "Surpression : durée 5 s → 6 / 7 / 8 s.", "Dégâts de la tornade de feu : +25 / 50 / 75 %."],
 }
 
 
@@ -540,7 +545,15 @@ HEALER_DESC = {
 # Surcharge) avec Vitalité, le talent de classe (Hypothermie / Logistique), Récupération, Robustesse, Célérité ; à
 # droite, les dégâts (Lance de glace, Glissade, Comète de glace ; Grenade à clous, Charge de démolition, Méga-tourelle)
 # avec Puissance, Cadence, Précision et l'évolution du clic gauche.
-SAME_AS_HEALER = ("cryo", "engineer")
+SAME_AS_HEALER = ("cryo", "engineer", "pyro")
+# Pyrotechnicien : textes propres des améliorations et maîtrises de ses sorts au choix
+PYRO_DESC = {
+    "r1p": (3, "Par rang : la fusée éclaire 2 s de plus (8 → 10 / 12 / 14 s) et −6 % de recharge."),
+    "r1m": (3, "Rang I : tire deux fusées côte à côte. Par rang : rayon +15 % et −5 % de recharge."),
+    "b1m": (3, "Par rang : mur 25 % plus long, il ralentit les larves qui le traversent (−30 / 40 / 50 %), +15 % de dégâts et −8 % de recharge."),
+    "b2m": (3, "Pendant la surpression, le jet traverse : il porte 30 % plus loin par rang en ligne droite, blesse tout sur la ligne et l'embrase. −8 % de recharge par rang."),
+    "b3m": (3, "Par rang : tornade 15 % plus grosse (elle aspire de plus loin), +15 % de dégâts et −8 % de recharge."),
+}
 
 
 def talent_tree(cls):
@@ -559,6 +572,10 @@ def talent_tree(cls):
                     td["mir"] = True
             if cls == "healer" and td["id"] in HEALER_DESC:
                 td["max"], td["desc"] = HEALER_DESC[td["id"]]
+            if cls == "pyro" and td["id"] in PYRO_DESC:
+                td["max"], td["desc"] = PYRO_DESC[td["id"]]
+            if cls == "pyro" and td["id"] == "l0p":
+                td["desc"] += " Le faisceau de feu est aussi 12 % plus long et plus large par rang."
         return t
     if cls == "tank":  # arbre du Rempart : prérequis et placement propres
         t = [td for td in t if td["id"] not in ("regen", "precis")] + [dict(x) for x in TANK_EXTRA]
@@ -584,10 +601,6 @@ def talent_tree(cls):
                 td["pos"] = [x, row]
                 if mir:
                     td["mir"] = True
-    if cls == "pyro":
-        for td in t:
-            if td["id"] == "l0p":
-                td["desc"] += " Le faisceau de feu est aussi 12 % plus long et plus large par rang."
     return t
 
 
@@ -1915,6 +1928,7 @@ class Player(Ent):
         self.flame_n = 0
         self.fuel = 100.0        # Pyrotechnicien : réservoir du lance-flammes
         self.fuel_lock = False   # réservoir vidé : on attend qu'il remonte avant de rallumer
+        self.overp_until = 0     # Surpression : réservoir infini, faisceau plus grand
         self.flask = 0           # Alchimiste : 0 rouge, 1 bleu, 2 vert
         self.catalyst = False
         self.magnum_until = 0
@@ -2077,6 +2091,7 @@ class Larva(Ent):
         self.elite = 0  # 1 = Élite, 2 = Élite 2
         self.poison_acc, self.poison_tick = 0, 0  # dégâts de poison cumulés depuis le dernier chiffre affiché
         self.sick_until, self.sick_by = 0, None  # Épidémie
+        self.flare_until = 0  # sous une fusée éclairante : +25 % de dégâts de feu
         self.frozen_until = 0
         self.taunt = None
         self.taunt_until = 0
@@ -2959,6 +2974,18 @@ class Game:
             tx, ty = clamp_target(480)
             b = self.lob(p.x, p.y, tx, ty, 0.6, 30 * pw, 100, "p", "grenade", p.id)
             b["nails"] = 12 * pw
+        elif cls == "pyro":  # Fusée éclairante (deux avec la maîtrise)
+            tx, ty = clamp_target(720)
+            m_ = p.t("r1m")
+            R = 260 * (1 + 0.15 * m_)
+            pts = [(tx, ty)]
+            if m_:
+                pa = a + math.pi / 2
+                pts = [(tx + math.cos(pa) * R * 0.8, ty + math.sin(pa) * R * 0.8), (tx - math.cos(pa) * R * 0.8, ty - math.sin(pa) * R * 0.8)]
+            for (fx_, fy_) in pts:
+                z = Ent()
+                self.zones[z.id] = {"id": z.id, "k": "flare", "x": fx_, "y": fy_, "r": R, "until": now + 8 + 2 * p.t("r1p"), "pw": 0, "owner": p.id}
+                self.ev(e="boom", x=round(fx_), y=round(fy_), r=round(R * 0.4), k="flare")
         else:
             return False
         return True
@@ -3078,6 +3105,34 @@ class Game:
                 self.turrets[e.id] = {"id": e.id, "x": tx, "y": ty, "hp": hp, "max": hp, "owner": p.id, "cd": 0.3, "a": a, "born": now, "pw": pw * k,
                                       "hi": self.col.high(tx, ty), "heavy": 1.0, "over": now + 12, "until": now + 12}
                 self.ev(e="fx", k="build", x=round(tx), y=round(ty))
+        elif cls == "pyro":
+            cb = 1 + 0.2 * p.t("combust")
+            if i == 1:  # Mur de flammes : ligne de feu en travers de la visée
+                tx, ty = clamp_target(460)
+                m_ = p.t("b1m")
+                half = 200 * (1 + 0.25 * m_)
+                pa = a + math.pi / 2
+                n_ = max(2, int(half * 2 / 55))
+                until = now + 6 + p.t("b1p")
+                dps = 26 * pw * cb * (1 + 0.25 * p.t("b1p") + 0.15 * m_)
+                for j in range(n_ + 1):
+                    o_ = -half + 2 * half * j / n_
+                    x_, y_ = tx + math.cos(pa) * o_, ty + math.sin(pa) * o_
+                    if x_ < SHORE_X:
+                        self.fires.append({"x": x_, "y": y_, "r": 48, "until": until, "dps": dps, "owner": p.id, "gen": 3, "next": until, "gf": True,
+                                           "slow": (0.8 - 0.1 * m_) if m_ else 0})
+                self.ev(e="boom", x=round(tx), y=round(ty), r=round(half * 0.6), k="jet")
+            elif i == 2:  # Surpression
+                p.overp_until = now + 5 + p.t("b2p")
+                p.fuel, p.fuel_lock = 100.0, False
+                self.ev(e="buff", id=p.id, k="blaze", d=5 + p.t("b2p"))
+            else:  # Tornade de feu
+                tx, ty = clamp_target(900)
+                z = Ent()
+                R = 110 * (1 + 0.15 * p.t("b3m"))
+                self.zones[z.id] = {"id": z.id, "k": "firenado", "x": p.x + math.cos(a) * 90, "y": p.y + math.sin(a) * 90, "r": R, "until": now + 6,
+                                    "pw": 45 * pw * cb * k, "owner": p.id, "tx": tx, "ty": ty, "next": now, "drop": now}
+                self.ev(e="boom", x=round(p.x), y=round(p.y), r=90, k="jet")
         return True
 
     # ------------------------------------------------------------------ nouvelles classes
@@ -3138,18 +3193,35 @@ class Game:
         if cls == "pyro":
             cb = 1 + 0.2 * p.t("combust")
             if slot == 0:
-                if p.fuel_lock or p.fuel < PYRO_FUEL_COST:  # réservoir vide
-                    p.fuel_lock = True
-                    return False
-                p.fuel -= PYRO_FUEL_COST
+                over = p.overp_until > now  # Surpression : réservoir infini
+                if not over:
+                    if p.fuel_lock or p.fuel < PYRO_FUEL_COST:  # réservoir vide
+                        p.fuel_lock = True
+                        return False
+                    p.fuel -= PYRO_FUEL_COST
                 p.last_fire_t = now
                 ek = p.evo("L")  # Napalm
                 rng, wd = (290, 0.6) if ek else (205, 0.45)
-                up = 1 + 0.12 * p.t("l0p")  # Lance-flammes + : faisceau plus long et plus large
+                up = (1 + 0.12 * p.t("l0p")) * (1.3 if over else 1)  # Lance-flammes + : faisceau plus long et plus large
                 rng, wd = rng * up, wd * up
+                fd = 9 * pw * cb * (1.2 * ek if ek else 1)
                 for l in list(self.lg.near(p.x, p.y, rng + 60)):
                     if not l.ally_until and l.id in self.larvae and dist(l.x, l.y, p.x, p.y) < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < wd:
-                        self.hurt_larva(l, 9 * pw * cb * (1.2 * ek if ek else 1), p.id)
+                        self.hurt_larva(l, fd * (1.25 if l.flare_until > now else 1), p.id)
+                if over and p.t("b2m"):  # maîtrise de la surpression : le jet traverse en ligne droite
+                    L_ = rng * (1 + 0.3 * p.t("b2m"))
+                    ca, sa = math.cos(a), math.sin(a)
+                    for l in list(self.lg.near(p.x + ca * L_ / 2, p.y + sa * L_ / 2, L_ / 2 + 60)):
+                        if l.ally_until or l.id not in self.larvae:
+                            continue
+                        dx, dy = l.x - p.x, l.y - p.y
+                        u = dx * ca + dy * sa
+                        if rng < u < L_ + l.r and abs(-dx * sa + dy * ca) < 28 + l.r:
+                            self.hurt_larva(l, fd * (1.25 if l.flare_until > now else 1), p.id)
+                    if p.flame_n % 2 == 1:
+                        dd_ = random.uniform(rng, L_)
+                        self.ground_fire(p.x + ca * dd_, p.y + sa * dd_, 12 * pw * cb, p.id)
+                    self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=round(L_), w=0.08, k="fire")
                 for t in self.towers:
                     if t["hp"] > 0 and dist(t["x"], t["y"], p.x, p.y) < rng + 60:
                         self.hurt_tower(t, 9 * pw * cb, p.id)
@@ -3540,7 +3612,9 @@ class Game:
                 continue
             for l in list(self.lg.near(f["x"], f["y"], f["r"] + 40)):
                 if not l.ally_until and l.id in self.larvae and dist(l.x, l.y, f["x"], f["y"]) < f["r"] + l.r:
-                    self.hurt_larva(l, f["dps"] * 0.25, f["owner"])
+                    if f.get("slow"):
+                        self.slow(l, f["slow"], 0.6, f["owner"])
+                    self.hurt_larva(l, f["dps"] * 0.25 * (1.25 if l.flare_until > now else 1), f["owner"])
             for q in () if f.get("gf") else self.players.values():
                 if q.ok() and dist(q.x, q.y, f["x"], f["y"]) < f["r"] * 0.8:
                     self.hurt_player(q, 1.0)  # le feu ne fait pas de différence (dégâts réduits)
@@ -5359,6 +5433,34 @@ class Game:
                     del self.zones[z["id"]]
                     continue
                 z["x"], z["y"] = o.x, o.y
+            elif z["k"] == "flare":  # fusée éclairante : marque les larves (+25 % de dégâts de feu)
+                for l in self.lg.near(z["x"], z["y"], z["r"] + 40):
+                    if dist(l.x, l.y, z["x"], z["y"]) < z["r"] + l.r:
+                        l.flare_until = now + 0.3
+            elif z["k"] == "firenado":  # tornade de feu : avance vers sa cible, aspire et brûle
+                dx, dy = z["tx"] - z["x"], z["ty"] - z["y"]
+                d = math.hypot(dx, dy)
+                if d > 5:
+                    st = min(d, 120 * dt)
+                    z["x"], z["y"] = z["x"] + dx / d * st, z["y"] + dy / d * st
+                R, pull = z["r"], z["r"] * 2.2
+                hit = now >= z["next"]
+                if hit:
+                    z["next"] = now + 0.25
+                for l in list(self.lg.near(z["x"], z["y"], pull + 40)):
+                    if l.ally_until or l.id not in self.larvae:
+                        continue
+                    d = dist(l.x, l.y, z["x"], z["y"])
+                    if 20 < d < pull and l.kind not in ("mutant_brute", "mutant_artillery") and not getattr(l, "elite", 0):
+                        f_ = min(1, 160 * dt / d)
+                        l.x, l.y = l.x - (l.x - z["x"]) * f_, l.y - (l.y - z["y"]) * f_
+                    if hit and d < R + l.r:
+                        self.hurt_larva(l, z["pw"] * 0.25 * (1.25 if l.flare_until > now else 1), z["owner"])
+                if hit and dist(self.boss["x"], self.boss["y"], z["x"], z["y"]) < R + 200:
+                    self.hurt_boss(z["pw"] * 0.25, z["owner"])
+                if now >= z["drop"]:
+                    z["drop"] = now + 0.4
+                    self.ground_fire(z["x"], z["y"], z["pw"] * 0.25, z["owner"])
             elif z["k"] == "poison":
                 for l in self.lg.near(z["x"], z["y"], z["r"] + 40):
                     if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, z["x"], z["y"]) < z["r"] + l.r:
@@ -5657,6 +5759,7 @@ def shared_cells():
     """zone vue par toute l'équipe : coéquipiers + soldats (calculée une fois par snapshot)"""
     pts = [(q.x, q.y, NEAR_MATE) for q in GAME.players.values() if q.state != "dead"]
     pts += [(u["x"], u["y"], UNIT_SIGHT * 1.4 ** u.get("hl", 0)) for u in GAME.units.values()]  # en hauteur : plus loin (cumulé)
+    pts += [(z["x"], z["y"], z["r"] * 1.8) for z in GAME.zones.values() if z["k"] == "flare"]  # fusées éclairantes du Pyrotechnicien
     return cells_of(pts)
 
 
