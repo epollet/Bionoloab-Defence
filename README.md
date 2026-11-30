@@ -22,6 +22,7 @@ Au premier lancement, Windows demande d'autoriser Python dans le pare-feu : coch
 | Échap | Menu : qualité graphique, tremblements d'écran (activés ou non), changer de personnage (et cheats pour l'admin) |
 | (survol) icônes à droite de la barre de sorts | **Buffs** actifs : à couvert, position surélevée, invincibilité, boucliers, émetteurs du Radiologue, produits du Pharmacologue, rafale, surpuissance… (malus en rouge : fatigue, étourdissement). Le survol donne le détail. |
 | 1 2 3 | Capacités débloquées dans les talents |
+| F | Pharmacologue : changer de produit ; Alchimiste : changer de couleur de fiole ; Pyrotechnicien : faire détoner ses charges |
 | Tab, ou clic sur le cercle de niveau / le bouton « Talents » | Arbre de talents (le bouton clignote quand des points sont disponibles) |
 | E (près du marchand) | Ouvrir la boutique |
 | R (à terre, après 30 s) | Retourner au labo |
@@ -132,12 +133,19 @@ On ne voit pas à l'avance quel personnage se cache derrière : une case suivant
 
 **Évolutions** : l'évolution du clic gauche est au sommet du tronc, celle du clic droit au bout de sa branche ; les points suivants la renforcent (5 rangs). Exemples : la Sulfateuse du Gunner, le Tourbillon du Rempart (blesse, repousse, détruit les projectiles), le Napalm et l'Embrasement du Pyrotechnicien. Les niveaux au-delà de 30 coûtent moins d'expérience et augmentent moins la puissance brute.
 
-**Sorts au choix** (classes de départ) : pour chaque touche 1, 2 et 3, un second sort au choix (exclusif). Le clic droit aussi a son second sort :
+**Sorts au choix** (toutes les classes) : pour chaque touche 1, 2 et 3, un second sort au choix (exclusif). Le clic droit aussi a son second sort :
 - Gunner : **Fusil à pompe**, 7 plombs en éventail à courte portée ; chaque plomb traverse une larve (+1 par rang d'amélioration) ;
 - Rempart : **Coup de bouclier**, frappe en cône qui repousse loin, étourdit 1,2 s et dissipe les crachats ;
 - Biomédic : **Grenade de poison**, qui empoisonne (dégâts pendant 4 s) et ralentit les larves, puis laisse un nuage toxique 3 s ;
 - Cryogéniste : **Lance de glace**, qui traverse 4 larves et les ralentit fortement ;
-- Ingénieur : **Grenade à clous**, qui explose et projette 14 clous tout autour.
+- Ingénieur : **Grenade à clous**, qui explose et projette 14 clous tout autour ;
+- Pharmacologue : **Fléchette sédative**, qui traverse 2 larves, les ralentit de 70 % et les empoisonne 3 s ;
+- Alchimiste : **Élixir de soin**, fiole qui soigne de 25 % les alliés touchés et laisse une flaque dorée qui soigne 4 s ;
+- Généticien : **Virus mutagène**, la larve touchée explose 3 s plus tard (ou à sa mort) et blesse celles qui l'entourent ;
+- Radiologue : **Grenade à impulsion**, qui étourdit 1 s et blesse les larves de la zone ;
+- Bioréacteur : **Jet de vapeur**, cône long et étroit qui blesse, repousse et fait monter la pression ;
+- Gérant : **Ordre d'assaut**, tous ses soldats foncent vers le curseur avec +40 % de dégâts et de vitesse pendant 6 s ;
+- Pyrotechnicien : **Fusée éclairante**, qui éclaire une large zone 8 s (toute l'équipe y voit, même derrière les murs) ; les larves dedans subissent +25 % de dégâts de feu.
 
 | Classe | [1] | [2] | [3] |
 |---|---|---|---|
@@ -146,6 +154,13 @@ On ne voit pas à l'avance quel personnage se cache derrière : une case suivant
 | Biomédic | Bulle / Traînée toxique | Soin de groupe / Champ d'adrénaline | Ange gardien / Épidémie |
 | Cryogéniste | Gel / Stalagmites | Mur de glace / Glissade | Blizzard / Comète de glace |
 | Ingénieur | Réparation / Barricade | Mine / Charge de démolition | Surcharge / Méga-tourelle |
+| Pyrotechnicien | Baril de fluide / Mur de flammes | Propulsion / Surpression | Feu d'artifice / Tornade de feu |
+| Pharmacologue | Antidote / Perfusion | Nuage de dispersion / Gaz hilarant | Sérum expérimental / Surdose ciblée |
+| Alchimiste | Catalyseur / Fiole instable | Distillation / Bouclier d'or | Grand œuvre / Pluie acide |
+| Généticien | Mutation forcée / Symbiose | Phéromone / Répulsif | Clonage / Horde génétique |
+| Radiologue | Mode Protection / Bouclier ionique | Mode Brouillage / Rayon X | Surcharge / Tempête électromagnétique |
+| Bioréacteur | Purge / Soupape | Ancrage / Charge thermique | Cœur de réacteur / Nuage brûlant |
+| Gérant | Intendance / Ravitaillement | Cryo-soldat / Frappe d'artillerie | Infirmier de terrain / Renforts |
 
 **Arbre du Gunner** (fait à la main) :
 - **Pipette-blaster +** I ouvre la Vitalité et le **Fusil à pompe** (à droite) ; au rang II, elle ouvre la Puissance.
@@ -169,9 +184,23 @@ On ne voit pas à l'avance quel personnage se cache derrière : une case suivant
 - **Épidémie** : pulsation large autour de soi (rayon 420, +15 % par rang de maîtrise) ; les larves touchées tombent malades 3 s (léger poison, cercle violet). Une larve malade qui meurt explose (rayon 110, dégâts) et rend malades celles qui l'entourent : la contagion peut s'enchaîner. Les améliorations augmentent le rayon (jusqu'à 160) et les dégâts de l'explosion. Recharge 20 s.
 - Avec un point par niveau : clic droit au niveau 3, [1] au 6, [2] au 10, Sérum ricochet au 11, [3] au 15.
 
-**Arbres du Cryogéniste et de l'Ingénieur** : même cheminement que le Biomédic, aux mêmes niveaux (clic droit au 3, [1] au 6, [2] au 10, [3] au 15).
+**Arbres des autres classes** (Cryogéniste, Ingénieur, Pyrotechnicien, Pharmacologue, Alchimiste, Généticien, Radiologue, Bioréacteur, Gérant) : même cheminement que le Biomédic, avec le talent de classe à la place de la Thérapie, aux mêmes niveaux (clic droit au 3, [1] au 6, [2] au 10, [3] au 15).
 - **Cryogéniste** : le contrôle au centre (Vitalité, Hypothermie, Récupération, Robustesse, Célérité ; Grenade cryo, Gel ou Stalagmites, Mur de glace, Blizzard), les dégâts à droite (Puissance, Cadence, Précision, Zéro absolu ; Lance de glace, Glissade, Comète de glace).
 - **Ingénieur** : la défense au centre (Vitalité, Logistique, Récupération, Robustesse, Célérité ; Tourelle, Réparation ou Barricade, Mine, Surcharge), l'attaque à droite (Puissance, Cadence, Précision, Riveteuse ; Grenade à clous, Charge de démolition, Méga-tourelle).
+- **Pyrotechnicien** : au centre, Vitalité, Combustible, Récupération, Robustesse, Célérité ; Cocktail Molotov, Baril de fluide ou Mur de flammes, Propulsion, Feu d'artifice. À droite, Puissance, Cadence, Précision, Napalm ; Fusée éclairante (deux fusées avec la maîtrise), Surpression, Tornade de feu.
+  - **Mur de flammes** : ligne de feu de 400 px en travers de la visée, 6 s (jusqu'à 9 s) ; la maîtrise l'allonge et ralentit les larves qui la traversent.
+  - **Surpression** : 5 s (jusqu'à 8 s) de réservoir infini et de faisceau 30 % plus grand ; avec la maîtrise, le jet traverse en ligne droite, plus loin, et embrase la ligne.
+  - **Tornade de feu** : avance lentement vers le curseur pendant 6 s, brûle tout sur son passage, aspire les petites larves (pas les blindés, les mortiers ni les Élites) et embrase le sol.
+- **Pharmacologue** (refonte) : le produit se change avec **F** (et s'affiche dans la barre de buffs) ; le clic droit devient le **Pulvérisateur**, un cône court qui applique le produit à tous les alliés et soldats touchés. Ses fléchettes se calent sur l'allié le plus proche de la visée et font 13 dégâts aux larves (au lieu de 9). L'overdose n'étourdit plus que 0,5 s, et le pulvérisateur, les nuages et la dispersion ne la provoquent jamais.
+  - **Perfusion** : lien de 6 s avec l'allié le plus proche du curseur (4 % de PV par seconde, ses produits ne s'épuisent pas) ; il casse au-delà de 650 px.
+  - **Gaz hilarant** : nuage de 4 s ; les larves dedans titubent et se blessent entre elles.
+  - **Surdose ciblée** : poison violent 3 s ; si la larve meurt, elle libère un nuage du produit chargé pour les alliés autour.
+- **Alchimiste** : la couleur de fiole se change avec **F** ; le clic droit devient le **Détonateur**, qui fait exploser ses flaques autour du curseur (rouge brûle, bleue gèle 0,8 s, verte affaiblit). Avec la Transmutation, le clic droit lance toujours une fiole aux trois couleurs.
+  - **Fiole instable** (grosse explosion après 1 s, ralentit et affaiblit), **Bouclier d'or** (bouclier pour lui et les alliés à 380 px), **Pluie acide** (nuage d'acide de 260 px pendant 6 s).
+- **Généticien** : **Symbiose** (ses larves alliées récupèrent 50 % de leurs PV, bouclier selon leur nombre), **Répulsif** (cône qui repousse fort et ralentit), **Horde génétique** (3 larves alliées pendant 15 s, une de plus par rang de maîtrise).
+- **Radiologue** : **Bouclier ionique** (bouclier pour lui et les alliés à portée de ses émetteurs), **Rayon X** (rayon de 900 px qui traverse tout et affaiblit), **Tempête électromagnétique** (chaque émetteur foudroie les 2 larves les plus proches toutes les 0,5 s pendant 4 s).
+- **Bioréacteur** : **Soupape** (vide la pression pour se soigner, jusqu'à 40 % des PV), **Charge thermique** (bond vers le curseur et onde de vapeur à l'arrivée), **Nuage brûlant** (6 s de vapeur brûlante qui le suit ; +30 de pression).
+- **Gérant** : à la place des productions débloquées (Intendance, Cryo-soldat, Infirmier), des ordres actifs : **Ravitaillement** (soigne ses soldats de 40 % et les joueurs proches de 15 %), **Frappe d'artillerie** (6 obus au curseur), **Renforts** (3 défenseurs parachutés pour 25 s).
 
 **Arbre du Rempart** (fait à la main) :
 - **Côté défensif**, au centre : Coup de vapeur ouvre la Vitalité. Vitalité I ouvre le **Bouclier** (clic droit) ; Vitalité III ouvre le Blindage. Blindage I ouvre la touche [1] ; Blindage III ouvre la Robustesse. Robustesse III ouvre la **Parade** (3 % de chances par rang d'annuler entièrement un coup, 4 rangs) et la **Charge** (touche [2]). Parade IV ouvre le **Séisme** (touche [3]). Pas de Récupération pour le Rempart.
@@ -192,8 +221,8 @@ On ne voit pas à l'avance quel personnage se cache derrière : une case suivant
 
 **🎯 Dégâts à distance**
 - **Gunner** : pipette-blaster, grenade, rafale, roulade, tir perçant.
-- **Pyrotechnicien** : lance-flammes à volonté (pas de réservoir) ; le feu se propage dans l'herbe. Son clic droit lance un **cocktail Molotov** qui laisse une nappe de feu, même sur le chemin. Il a aussi des barils de fluide, une propulsion et des feux d'artifice.
-- **Alchimiste** : fioles rouges, bleues ou vertes (clic droit pour changer). Deux couleurs qui se touchent réagissent : rouge + bleu = vapeur explosive, bleu + vert = gel collant, rouge + vert = nuage acide, les trois = réaction en chaîne.
+- **Pyrotechnicien** : lance-flammes à **réservoir** (environ 4 s de feu continu ; il se remplit 0,6 s après avoir relâché, en un peu plus de 3 s ; vidé, il faut attendre qu'il remonte à 30 % — jauge « Combustible » en bas de l'écran). Le sol touché par le faisceau s'embrase 3 s, même sur le chemin, et brûle les larves qui y passent (sans blesser les alliés ni se propager). « Lance-flammes + » allonge et élargit le faisceau de 12 % par rang. Le feu se propage dans l'herbe. Son clic droit lance un **cocktail Molotov** qui laisse une nappe de feu, même sur le chemin. Il a aussi des barils de fluide, une propulsion et des feux d'artifice.
+- **Alchimiste** : fioles rouges, bleues ou vertes (touche F pour changer ; le clic droit fait exploser ses flaques). Deux couleurs qui se touchent réagissent : rouge + bleu = vapeur explosive, bleu + vert = gel collant, rouge + vert = nuage acide, les trois = réaction en chaîne.
 
 **❄️ Contrôle**
 - **Cryogéniste** : jet d'azote, grenade cryogénique, gel, mur de glace, blizzard.
@@ -201,7 +230,7 @@ On ne voit pas à l'avance quel personnage se cache derrière : une case suivant
 
 **✚ Soin**
 - **Biomédic** : sérum, zone de soin, bulle, soin de groupe, ange gardien ; côté offensif : grenade de poison, traînée toxique, champ d'adrénaline, épidémie.
-- **Pharmacologue** : il tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant. Deux produits donnent un cocktail, trois une overdose. Il a aussi un antidote, un nuage de dispersion et un sérum expérimental.
+- **Pharmacologue** : il tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant. Deux produits donnent un cocktail, trois une overdose. Le produit chargé s'affiche dans la barre de buffs, en premier, avec sa couleur. Il a aussi un antidote, un nuage de dispersion et un sérum expérimental.
 
 **🔧 Améliorations**
 - **Ingénieur** : tourelles, réparation, mines, surcharge.
