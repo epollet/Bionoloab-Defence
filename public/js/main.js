@@ -662,7 +662,7 @@ function updateHud(s) {
     $('hpTxt').textContent = `${meP[3]} / ${meP[4]}`;
     $('lvl').textContent = meP[7];
     const dm = $('downmsg');
-    renderBuffs(meP[6] === 0 ? meP[8] : 0);
+    renderBuffs(meP[6] === 0 ? meP[8] : 0, S.roster[S.you]?.cls === 'pharma' ? (meP[12] || 0) : -1);
     if (meP[6] === 1) {
       dm.classList.remove('hidden');
       const tdown = meP[11] || 0, left = Math.max(0, 60 - tdown);
@@ -734,11 +734,17 @@ const BUFFS = [ // [bit du joueur, icône, nom, détail, malus ?]
   [8192, 'icon_st_spd', 'Fatigue', 'Contrecoup de l’adrénaline : −20 % de vitesse.', true],
   [512, 'icon_slam', 'Étourdi', 'Vous ne pouvez ni bouger ni attaquer.', true],
 ];
-let buffKey = -1;
-function renderBuffs(fl) {
-  if (fl === buffKey) return;
-  buffKey = fl;
-  $('buffs').innerHTML = BUFFS.filter((b) => fl & b[0]).map(([, ic, nm, ds, bad]) =>
+// Pharmacologue : le produit chargé (celui que la prochaine fléchette injecte), toujours affiché en premier
+const PRODUCTS = [['icon_syringe', 'Adrénaline', '#ff6b6b', 'vitesse et cadence, puis fatigue'],
+  ['icon_st_pow', 'Stéroïde', '#5aa0ff', '+40 % de dégâts'], ['icon_antidote', 'Anesthésiant', '#7dff8a', '−50 % de dégâts subis mais plus lent']];
+let buffKey = '';
+function renderBuffs(fl, prod = -1) {
+  const key = fl + ':' + prod;
+  if (key === buffKey) return;
+  buffKey = key;
+  const pr = PRODUCTS[prod];
+  $('buffs').innerHTML = (pr ? `<div class="buff prod" style="border-color:${pr[2]};box-shadow:0 0 8px ${pr[2]}"><img src="assets/img/${pr[0]}.png"><span class="pdot" style="background:${pr[2]}"></span><div class="btip"><b style="color:${pr[2]}">Produit chargé : ${esc(pr[1])}</b><br>Votre prochaine fléchette l’injecte à l’allié touché (${esc(pr[3])}). Clic droit pour changer.</div></div>` : '') +
+    BUFFS.filter((b) => fl & b[0]).map(([, ic, nm, ds, bad]) =>
     `<div class="buff${bad ? ' bad' : ''}"><img src="assets/img/${ic}.png" onerror="this.style.visibility='hidden'"><div class="btip"><b>${esc(nm)}</b><br>${esc(ds)}</div></div>`).join('');
 }
 function updateMeHud() {
