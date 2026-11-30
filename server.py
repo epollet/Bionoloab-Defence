@@ -175,6 +175,9 @@ PLAYER_R = 17
 GUN_H = 32  # hauteur du canon au-dessus des pieds (pour le départ des tirs)
 NEW_CLASSES = {"bioreactor", "pyro", "alchemist", "geneticist", "pharma", "radio", "manager"}
 GUARD_RANGE = 600
+# Pyrotechnicien : réservoir du lance-flammes (en % par tir de 0,12 s, ~4 s de feu continu) et sol embrasé
+PYRO_FUEL_COST, PYRO_REFILL, PYRO_REFILL_DELAY, PYRO_RELIGHT = 3.0, 30.0, 0.6, 30
+PYRO_GROUND_DUR = 3.0
 # gardes des tours de guet : soldats de garnison, sous le commandement du gérant (abrités tant qu'ils sont à leur poste)
 UNIT_TYPES["guard"] = {"name": "Garde", "hp": 180, "dmg": 11, "range": GUARD_RANGE, "rate": 0.8, "spd": 175, "armor": 0.1,
                        "cost": 0, "time": 0, "unlock": "-", "icon": "icon_rifle"}
@@ -350,7 +353,7 @@ BASE_DESC = {
                  "Pose une tourelle automatique (2 max, +1 par rang de Logistique). Recharge 8 s."),
     "bioreactor": ("Frappe en cône qui repousse les larves et fait monter la pression.",
                    "-65 % de dégâts pendant 3 s ; les coups reçus remplissent la jauge deux fois plus vite."),
-    "pyro": ("Cône de feu continu, sans limite de durée, qui enflamme l'herbe.",
+    "pyro": ("Cône de feu qui puise dans un réservoir (environ 4 s de feu continu, il se remplit dès qu'on relâche ; vidé, il faut attendre qu'il remonte à 30 %). Le sol touché s'embrase 3 s et brûle les larves qui y passent.",
              "Laisse une nappe de feu d'environ 6 s, même sur le chemin. Recharge 5 s."),
     "alchemist": ("Lance une fiole qui laisse une flaque : rouge = brûle, bleue = ralentit, verte = acide (dégâts subis augmentés). Deux couleurs qui se touchent réagissent.",
                   "Change la couleur de la fiole : rouge → bleue → verte."),
@@ -581,6 +584,10 @@ def talent_tree(cls):
                 td["pos"] = [x, row]
                 if mir:
                     td["mir"] = True
+    if cls == "pyro":
+        for td in t:
+            if td["id"] == "l0p":
+                td["desc"] += " Le faisceau de feu est aussi 12 % plus long et plus large par rang."
     return t
 
 
@@ -1906,6 +1913,8 @@ class Player(Ent):
         self.core_until = 0
         self.last_fire_t = 0
         self.flame_n = 0
+        self.fuel = 100.0        # Pyrotechnicien : réservoir du lance-flammes
+        self.fuel_lock = False   # réservoir vidé : on attend qu'il remonte avant de rallumer
         self.flask = 0           # Alchimiste : 0 rouge, 1 bleu, 2 vert
         self.catalyst = False
         self.magnum_until = 0
@@ -2036,6 +2045,8 @@ class Player(Ent):
         c = self.cls
         if c == "bioreactor":
             return round(self.pressure)
+        if c == "pyro":
+            return round(self.fuel) + (1000 if self.fuel_lock else 0)
         if c == "alchemist":
             return self.flask
         if c == "pharma":
@@ -3127,11 +3138,17 @@ class Game:
         if cls == "pyro":
             cb = 1 + 0.2 * p.t("combust")
             if slot == 0:
-                p.last_fire_t = now  # lance-flammes sans réservoir : tir continu
+                if p.fuel_lock or p.fuel < PYRO_FUEL_COST:  # réservoir vide
+                    p.fuel_lock = True
+                    return False
+                p.fuel -= PYRO_FUEL_COST
+                p.last_fire_t = now
                 ek = p.evo("L")  # Napalm
                 rng, wd = (290, 0.6) if ek else (205, 0.45)
-                for l in list(self.larvae.values()):
-                    if not l.ally_until and dist(l.x, l.y, p.x, p.y) < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < wd:
+                up = 1 + 0.12 * p.t("l0p")  # Lance-flammes + : faisceau plus long et plus large
+                rng, wd = rng * up, wd * up
+                for l in list(self.lg.near(p.x, p.y, rng + 60)):
+                    if not l.ally_until and l.id in self.larvae and dist(l.x, l.y, p.x, p.y) < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < wd:
                         self.hurt_larva(l, 9 * pw * cb * (1.2 * ek if ek else 1), p.id)
                 for t in self.towers:
                     if t["hp"] > 0 and dist(t["x"], t["y"], p.x, p.y) < rng + 60:
@@ -3140,10 +3157,14 @@ class Game:
                     self.hurt_boss(9 * pw * cb, p.id)
                 p.flame_n += 1
                 if ek:
-                    dd_ = random.uniform(140, 270)
+                    dd_ = random.uniform(140, 270) * up
                     self.add_fire(p.x + math.cos(a) * dd_, p.y + math.sin(a) * dd_, 20 * pw * cb * ek, p.id, force=True, dur=4)
                 elif p.flame_n % 3 == 0:
                     self.add_fire(p.x + math.cos(a) * 160, p.y + math.sin(a) * 160, 18 * pw * cb, p.id)
+                if p.flame_n % 2 == 0:  # la zone touchée s'embrase quelques secondes (même sur le chemin)
+                    dd_ = random.uniform(0.35, 0.95) * rng
+                    aa_ = a + random.uniform(-0.6, 0.6) * wd
+                    self.ground_fire(p.x + math.cos(aa_) * dd_, p.y + math.sin(aa_) * dd_, 12 * pw * cb, p.id)
                 for bl in list(self.barrels):
                     if dist(bl["x"], bl["y"], p.x + math.cos(a) * 120, p.y + math.sin(a) * 120) < bl["r"] + 80:
                         self.detonate_barrel(bl)
@@ -3373,6 +3394,19 @@ class Game:
             return
         self.fires.append({"x": x, "y": y, "r": 70, "until": self.time + dur, "dps": dps, "owner": owner, "gen": gen, "next": self.time + 1})
 
+    def ground_fire(self, x, y, dps, owner):
+        """sol embrasé par le lance-flammes : 3 s, ne se propage pas, ne brûle pas les alliés ; une flamme proche est ravivée"""
+        if x > SHORE_X:
+            return
+        until = self.time + PYRO_GROUND_DUR
+        for f in self.fires:
+            if f.get("gf") and f["owner"] == owner and abs(f["x"] - x) < 50 and abs(f["y"] - y) < 50:
+                f["until"], f["dps"] = until, max(f["dps"], dps)
+                return
+        if len(self.fires) > 110:
+            return
+        self.fires.append({"x": x, "y": y, "r": 60, "until": until, "dps": dps, "owner": owner, "gen": 3, "next": until, "gf": True})
+
     def path_near(self, x, y):
         k = (int(x // 100), int(y // 100))
         for i in (-1, 0, 1):
@@ -3466,6 +3500,11 @@ class Game:
         """effets continus des nouvelles classes"""
         tick = int(now * 4) != int((now - dt) * 4)  # 4 fois par seconde
         for p in self.players.values():
+            if p.cls == "pyro":  # le réservoir se remplit quand on ne tire plus
+                if now - p.last_fire_t > PYRO_REFILL_DELAY and p.fuel < 100:
+                    p.fuel = min(100.0, p.fuel + PYRO_REFILL * dt)
+                if p.fuel_lock and p.fuel >= PYRO_RELIGHT:
+                    p.fuel_lock = False
             if p.cls == "bioreactor" and p.ok():
                 if p.core_until <= now and now - p.last_hit > 2:
                     p.pressure = max(0, p.pressure - 6 * dt)
@@ -3499,10 +3538,10 @@ class Game:
         for f in self.fires:
             if f["until"] < now:
                 continue
-            for l in list(self.larvae.values()):
-                if not l.ally_until and abs(l.x - f["x"]) < f["r"] and dist(l.x, l.y, f["x"], f["y"]) < f["r"] + l.r:
+            for l in list(self.lg.near(f["x"], f["y"], f["r"] + 40)):
+                if not l.ally_until and l.id in self.larvae and dist(l.x, l.y, f["x"], f["y"]) < f["r"] + l.r:
                     self.hurt_larva(l, f["dps"] * 0.25, f["owner"])
-            for q in self.players.values():
+            for q in () if f.get("gf") else self.players.values():
                 if q.ok() and dist(q.x, q.y, f["x"], f["y"]) < f["r"] * 0.8:
                     self.hurt_player(q, 1.0)  # le feu ne fait pas de différence (dégâts réduits)
             for bl in list(self.barrels):

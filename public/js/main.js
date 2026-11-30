@@ -34,7 +34,7 @@ const CLASS_INFO = {
   cryo: { name: 'Cryogéniste', role: 'Contrôle', desc: 'Jet d\'azote qui ralentit, grenade cryogénique qui gèle tout un groupe, murs de glace qui bloquent les larves et blizzard dévastateur.' },
   engineer: { name: 'Ingénieur', role: 'Défense', desc: 'Pose des tourelles automatiques et des mines, répare les portes et le labo. Idéal pour tenir une porte.' },
   bioreactor: { name: 'Bioréacteur', role: 'Défenseur à surchauffe', desc: 'Encaisser et frapper fait monter sa jauge de pression : au-delà de 70 % il frappe plus fort, à 100 % il surchauffe. La Purge libère toute la pression en une onde dévastatrice — à déclencher au bon moment.' },
-  pyro: { name: 'Pyrotechnicien', role: 'Explosifs & feu', desc: 'Lance-flammes à volonté, cocktails Molotov qui laissent une nappe de feu (même sur le chemin), barils de fluide et feux d\'artifice. Le feu se propage dans l\'herbe… et ne fait pas de différence entre amis et ennemis.' },
+  pyro: { name: 'Pyrotechnicien', role: 'Explosifs & feu', desc: 'Lance-flammes à réservoir qui embrase le sol touché, cocktails Molotov qui laissent une nappe de feu (même sur le chemin), barils de fluide et feux d\'artifice. Le feu se propage dans l\'herbe… et ne fait pas de différence entre amis et ennemis.' },
   alchemist: { name: 'Alchimiste', role: 'Combos chimiques', desc: 'Lance des fioles rouges, bleues ou vertes (clic droit pour changer). Deux couleurs qui se touchent réagissent : vapeur explosive, gel collant, nuage acide… et les trois ensemble, une réaction en chaîne.' },
   geneticist: { name: 'Généticien', role: 'Marionnettiste', desc: 'Son marqueur (clic droit) rend une larve vulnérable : si elle meurt dans les 8 s, elle se relève dans votre camp et combat pour vous jusqu\'à sa mort. Il fait muter ses larves en brutes, les clone et attire l\'essaim avec des phéromones.' },
   pharma: { name: 'Pharmacologue', role: 'Soutien à distance', desc: 'Tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant (clic droit pour changer). Deux produits = cocktail, trois = overdose ! Antidote, nuage de dispersion et sérum expérimental.' },
@@ -748,6 +748,10 @@ function updateMeHud() {
     const meP = S.lastSnap?.pm.get(S.you), cls = S.roster[S.you]?.cls, v = meP ? meP[12] || 0 : 0, sp = $('special');
     const TXT = {
       bioreactor: () => `Pression <b style="color:${v > 90 ? '#ff3c3c' : v > 70 ? '#ff9a4d' : '#7fd7ff'}">${v}%</b>${v > 70 ? ' · PUISSANCE' : ''}`,
+      pyro: () => {
+        const f = v % 1000, dry = v >= 1000, c = dry ? '#ff3c3c' : f < 30 ? '#ff9a4d' : '#ffc84d';
+        return `Combustible <span class="fuelbar"><i style="width:${f}%;background:${c}"></i></span> <b style="color:${c}">${f}%</b>${dry ? ' · À SEC' : ''}`;
+      },
       alchemist: () => `Fiole : <b style="color:${['#ff5d4d', '#4d9bff', '#5dd65d'][v]}">${['ROUGE', 'BLEUE', 'VERTE'][v]}</b> (clic droit pour changer)`,
       pharma: () => `Produit : <b style="color:${['#ff6b6b', '#5aa0ff', '#7dff8a'][v]}">${['Adrénaline', 'Stéroïde', 'Anesthésiant'][v]}</b> (clic droit pour changer)`,
       radio: () => `Mode des émetteurs : <b style="color:${['#ff6b6b', '#5aa0ff', '#e6e678'][v]}">${['Amplification', 'Protection', 'Brouillage'][v]}</b>`,
