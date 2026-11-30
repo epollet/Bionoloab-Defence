@@ -263,9 +263,9 @@ COOLDOWNS = {
     "engineer": [0.22, 8, 12, 4, 25],
     "bioreactor": [0.65, 8, 6, 16, 30],
     "pyro": [0.12, 5, 14, 7, 22],
-    "alchemist": [0.55, 0.25, 18, 16, 30],
+    "alchemist": [0.55, 6, 18, 16, 30],
     "geneticist": [0.5, 3, 18, 16, 30],
-    "pharma": [0.45, 0.25, 10, 14, 35],
+    "pharma": [0.45, 6, 10, 14, 35],
     "radio": [0.3, 1.0, 1.0, 1.0, 30],
     "manager": [0.45, 6, 1, 1, 1],
 }
@@ -327,7 +327,7 @@ EVOS = {
     "geneticist": (("Seringue mutagène", "traverse 2 larves, les ralentit et les affaiblit (+20 % de dégâts subis)."),
                    ("Contagion", "le marqueur se propage aux larves proches (2 de plus, +1 tous les 2 rangs).")),
     "pharma": (("Fléchettes dispersantes", "le produit s'applique à tous les alliés autour de celui qui est touché."),
-               ("Labo portatif", "changer de produit libère aussi un nuage de ce produit autour de vous (toutes les 6 s).")),
+               ("Labo portatif", "changer de produit (touche F) libère aussi un nuage de ce produit autour de vous (toutes les 6 s).")),
     "radio": (("Onde pénétrante", "l'onde traverse tout et ralentit les larves touchées."),
               ("Relais", "jusqu'à 5 émetteurs, rayon et effet augmentés de 20 %.")),
     "manager": (("Fusil de commandement", "tirs plus forts qui traversent ; la cible subit +30 % de dégâts."),
@@ -337,8 +337,8 @@ SECONDARY_NAMES = {"gunner": ("Pipette-blaster", "Grenade"), "tank": ("Coup de v
                    "healer": ("Sérum", "Zone de soin"), "cryo": ("Jet d'azote", "Grenade cryo"),
                    "engineer": ("Cloueuse", "Tourelle"),
                    "bioreactor": ("Bélier hydraulique", "Bouclier de cuve"), "pyro": ("Lance-flammes", "Cocktail Molotov"),
-                   "alchemist": ("Lancer de fiole", "Changer de fiole"), "geneticist": ("Seringue toxique", "Marqueur de reprogrammation"),
-                   "pharma": ("Fléchette", "Changer de produit"), "radio": ("Onde", "Poser un émetteur"),
+                   "alchemist": ("Lancer de fiole", "Détonateur"), "geneticist": ("Seringue toxique", "Marqueur de reprogrammation"),
+                   "pharma": ("Fléchette", "Pulvérisateur"), "radio": ("Onde", "Poser un émetteur"),
                    "manager": ("Pistolet de service", "Rappel des troupes")}
 BASE_DESC = {
     "gunner": ("Tir rapide à distance (14 dégâts par balle).",
@@ -356,11 +356,11 @@ BASE_DESC = {
     "pyro": ("Cône de feu qui puise dans un réservoir (environ 4 s de feu continu, il se remplit dès qu'on relâche ; vidé, il faut attendre qu'il remonte à 30 %). Le sol touché s'embrase 3 s et brûle les larves qui y passent.",
              "Laisse une nappe de feu d'environ 6 s, même sur le chemin. Recharge 5 s."),
     "alchemist": ("Lance une fiole qui laisse une flaque : rouge = brûle, bleue = ralentit, verte = acide (dégâts subis augmentés). Deux couleurs qui se touchent réagissent.",
-                  "Change la couleur de la fiole : rouge → bleue → verte."),
+                  "Fait exploser vos flaques autour du curseur (rayon 260) : rouge = brûle, bleue = gèle 0,8 s, verte = affaiblit. Recharge 6 s. La couleur de la fiole se change avec la touche F (rouge → bleue → verte)."),
     "geneticist": ("Tir de seringue à distance (14 dégâts).",
                    "Marque la larve touchée pendant 8 s : elle subit +40 % de dégâts de toute l'équipe et, si elle meurt pendant ce temps (quel que soit le tueur), elle se relève dans votre camp et y reste jusqu'à sa mort. 3 larves converties au maximum (+1 par rang de Reprogrammation). Recharge 3 s."),
-    "pharma": ("Sur un allié, injecte le produit choisi (Adrénaline : vitesse et cadence puis fatigue ; Stéroïde : +40 % de dégâts ; Anesthésiant : -50 % de dégâts reçus mais plus lent). Deux produits = cocktail, trois = overdose. Sur une larve : 9 dégâts.",
-               "Change le produit : Adrénaline → Stéroïde → Anesthésiant."),
+    "pharma": ("Sur un allié, injecte le produit choisi, touche F pour en changer (Adrénaline : vitesse et cadence puis fatigue ; Stéroïde : +40 % de dégâts ; Anesthésiant : −50 % de dégâts reçus mais plus lent). La fléchette se cale sur l'allié le plus proche de la visée. Deux produits = cocktail, trois = overdose (étourdi 0,5 s). Sur une larve : 13 dégâts.",
+               "Cône court (240 px) qui applique le produit choisi à tous les alliés et soldats touchés, sans jamais provoquer d'overdose. Recharge 6 s."),
     "radio": ("Projectile qui traverse une larve (12 dégâts).",
               "Pose un émetteur (3 max). Ils amplifient les dégâts et la cadence des alliés, gardes, soldats et défenses à portée ; les talents débloquent les modes Protection (réduction de dégâts) et Brouillage. Trois émetteurs en triangle doublent l'effet à l'intérieur."),
     "manager": ("Tir simple (9 dégâts).",
@@ -374,7 +374,7 @@ ICONS = {"gunner": ["icon_burst", "icon_dash", "icon_fanfire"], "tank": ["icon_t
          "pharma": ["icon_antidote", "icon_cloud", "icon_serum"], "radio": ["icon_shieldwave", "icon_jam", "icon_surge"],
          "manager": ["icon_supply", "icon_cryo_unit", "icon_medic_unit"]}
 ICON_RMB = {"gunner": "icon_grenade", "tank": "icon_shield", "healer": "icon_heal", "cryo": "icon_freeze", "engineer": "icon_turret",
-            "bioreactor": "icon_shield", "pyro": "icon_molotov", "alchemist": "icon_flask", "geneticist": "icon_mark", "pharma": "icon_dart", "radio": "icon_beacon", "manager": "icon_rally"}
+            "bioreactor": "icon_shield", "pyro": "icon_molotov", "alchemist": "icon_detonator", "geneticist": "icon_mark", "pharma": "icon_spray", "radio": "icon_beacon", "manager": "icon_rally"}
 
 
 # compétences alternatives : pour certaines classes, chaque emplacement 1 à 3 propose un second sort au choix (exclusif),
@@ -3133,6 +3133,160 @@ class Game:
                 self.zones[z.id] = {"id": z.id, "k": "firenado", "x": p.x + math.cos(a) * 90, "y": p.y + math.sin(a) * 90, "r": R, "until": now + 6,
                                     "pw": 45 * pw * cb * k, "owner": p.id, "tx": tx, "ty": ty, "next": now, "drop": now}
                 self.ev(e="boom", x=round(p.x), y=round(p.y), r=90, k="jet")
+        elif cls == "pharma":
+            if i == 1:  # Perfusion : lien avec l'allié le plus proche du curseur
+                tgt = min((q for q in self.players.values() if q is not p and q.ok() and dist(q.x, q.y, mx, my) < 500 and dist(q.x, q.y, p.x, p.y) < 650),
+                          key=lambda q: dist(q.x, q.y, mx, my), default=None)
+                if not tgt:
+                    return False
+                p.iv_target, p.iv_until = tgt.id, now + 6 + p.t("b1p")
+                p.iv_k = (1 + 0.25 * p.t("b1p") + 0.15 * p.t("b1m"))
+                z = Ent()
+                self.zones[z.id] = {"id": z.id, "k": "iv", "x": tgt.x, "y": tgt.y, "r": 40, "until": p.iv_until, "pw": 0, "owner": p.id, "follow": tgt.id}
+                self.ev(e="buff", id=tgt.id, k="iv", d=6)
+            elif i == 2:  # Gaz hilarant
+                tx, ty = clamp_target(560)
+                z = Ent()
+                self.zones[z.id] = {"id": z.id, "k": "laugh", "x": tx, "y": ty, "r": 200 * (1 + 0.15 * p.t("b2m")), "until": now + 4 + p.t("b2p"),
+                                    "pw": 1 + 0.25 * p.t("b2p"), "owner": p.id, "next": now}
+                self.ev(e="boom", x=round(tx), y=round(ty), r=120, k="pcloud0")
+            else:  # Surdose ciblée
+                pr = self.fire(ox, oy, ga, 950, 0.9, 20 * pw, "p", "dart", p.id, r=14)
+                pr.evo, pr.spread = "odose", 55 * pw * k
+        elif cls == "alchemist":
+            pot = 1 + 0.15 * p.t("potency")
+            if i == 1:  # Fiole instable
+                tx, ty = clamp_target(520)
+                b = self.lob(p.x, p.y, tx, ty, 1.5, 90 * pw * pot * k, 190, "p", "grenade", p.id)
+                b["vulnslow"] = True
+            elif i == 2:  # Bouclier d'or
+                R = 380 * (1 + 0.15 * p.t("b2m"))
+                d_ = 5 + p.t("b2m")
+                sh = 70 * k * (1 + 0.04 * (p.lvl - 1))
+                for q in self.players.values():
+                    if q.ok() and dist(q.x, q.y, p.x, p.y) < R:
+                        q.shield_hp = max(q.shield_hp if q.shield_until > now else 0, sh)
+                        q.shield_until = now + d_
+                        self.ev(e="buff", id=q.id, k="bubble", d=d_)
+                for u in self.units_near(p.x, p.y, R):
+                    self.shield_unit(u, sh, d_)
+                self.ev(e="fx", k="taunt", x=round(p.x), y=round(p.y), r=round(R))
+            else:  # Pluie acide
+                tx, ty = clamp_target(620)
+                m_ = p.t("b3m")
+                self.rzones.append({"x": tx, "y": ty, "r": 260 * (1 + 0.15 * m_), "k": "acid", "until": now + 6 + m_, "owner": p.id,
+                                    "pw": pw * pot * (1 + 0.25 * p.t("b3p")) * 1.3})
+                self.ev(e="boom", x=round(tx), y=round(ty), r=200, k="acidcloud")
+        elif cls == "geneticist":
+            if i == 1:  # Symbiose
+                mine = [l for l in self.larvae.values() if l.ally_owner == p.id and l.ally_until > now and dist(l.x, l.y, p.x, p.y) < 600]
+                if not mine:
+                    return False
+                for l in mine:
+                    l.hp = min(l.max_hp, l.hp + l.max_hp * 0.5)
+                    self.ev(e="fx", k="heal", x=round(l.x), y=round(l.y))
+                sh = 25 * len(mine) * k * (1 + 0.04 * (p.lvl - 1))
+                p.shield_hp = max(p.shield_hp if p.shield_until > now else 0, sh)
+                p.shield_until = now + 6
+                self.ev(e="buff", id=p.id, k="bubble", d=6)
+                self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=600)
+            elif i == 2:  # Répulsif
+                rng = 330 * (1 + 0.15 * p.t("b2p"))
+                for l in list(self.lg.near(p.x, p.y, rng + 40)):
+                    d_ = dist(l.x, l.y, p.x, p.y)
+                    if l.id in self.larvae and not l.ally_until and d_ < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < 0.7:
+                        self.slow(l, 0.6, 2.0, p.id)
+                        if l.kind != "mutant_brute":
+                            push = 190 * (1 - 0.4 * d_ / rng)
+                            l.x, l.y = self.col.push(l.x + math.cos(a) * push, l.y + math.sin(a) * push, l.r)
+                self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=round(rng), w=0.7, k="spray2")
+            else:  # Horde génétique
+                n_ = 3 + p.t("b3m")
+                kinds = [kk for kk in ("larva_5dpf", "larva_3dpf", "mutant_spitter") if larva_weights(self.threat_lvl).get(kk)] or ["larva_1dpf"]
+                for j in range(n_):
+                    an = a + (j - (n_ - 1) / 2) * 0.6
+                    c = self.spawn_larva(kinds[j % len(kinds)], 0, p.x + math.cos(an) * 90, p.y + math.sin(an) * 90)
+                    c.max_hp = c.hp = c.max_hp * 1.5 * k
+                    c.dmg *= k
+                    c.ally_until, c.ally_owner = now + 15, p.id
+                self.ev(e="boom", x=round(p.x), y=round(p.y), r=120, k="clone")
+        elif cls == "radio":
+            if i == 1:  # Bouclier ionique : vous et les alliés à portée de vos émetteurs
+                R = 300 * (1 + 0.15 * p.t("antenna"))
+                sh = 60 * k * (1 + 0.04 * (p.lvl - 1))
+                pts = [(p.x, p.y)] + list(p.emitters)
+                for q in self.players.values():
+                    if q.ok() and (q is p or any(dist(q.x, q.y, ex, ey) < R for ex, ey in pts)):
+                        q.shield_hp = max(q.shield_hp if q.shield_until > now else 0, sh)
+                        q.shield_until = now + 5
+                        self.ev(e="buff", id=q.id, k="bubble", d=5)
+                for (ex, ey) in pts:
+                    for u in self.units_near(ex, ey, R):
+                        self.shield_unit(u, sh, 5)
+                    self.ev(e="fx", k="taunt", x=round(ex), y=round(ey), r=round(R))
+            elif i == 2:  # Rayon X
+                L_ = 900
+                ca, sa = math.cos(ga), math.sin(ga)
+                for l in list(self.lg.near(ox + ca * L_ / 2, oy + sa * L_ / 2, L_ / 2 + 60)):
+                    if l.ally_until or l.id not in self.larvae:
+                        continue
+                    dx, dy = l.x - ox, l.y - oy
+                    u_ = dx * ca + dy * sa
+                    if 0 < u_ < L_ + l.r and abs(-dx * sa + dy * ca) < 26 + l.r:
+                        l.vuln_until, l.vuln_mul = now + 4, max(l.vuln_mul if l.vuln_until > now else 1, 1.3)
+                        self.hurt_larva(l, 60 * pw * k, p.id)
+                if any(dist(ox + ca * t_, oy + sa * t_, self.boss["x"], self.boss["y"]) < 200 for t_ in range(0, L_, 100)):
+                    self.hurt_boss(60 * pw * k, p.id)
+                self.ev(e="cone", id=p.id, x=round(ox), y=round(oy), a=round(ga, 2), r=L_, w=0.04, k="xray")
+            else:  # Tempête électromagnétique
+                if not p.emitters:
+                    return False
+                p.storm_until, p.storm_k = now + 4 + p.t("b3m"), 30 * pw * k
+                self.ev(e="buff", id=p.id, k="surge", d=4)
+        elif cls == "bioreactor":
+            if i == 1:  # Soupape : la pression soigne
+                if p.pressure < 5:
+                    return False
+                self.heal_player(p, p.max_hp() * 0.4 * p.pressure / 100 * k, p.id)
+                p.pressure = 0
+                self.ev(e="boom", x=round(p.x), y=round(p.y), r=140, k="vapor")
+            elif i == 2:  # Charge thermique
+                tx, ty = clamp_target(520)
+                da = math.atan2(ty - p.y, tx - p.x)
+                sp = 1300 * (1 + 0.1 * p.t("b2p"))
+                p.dash = (math.cos(da) * sp, math.sin(da) * sp, now + 0.3, 40 * pw * k)
+                p.hit_set = set()
+                p.thermal_at = now + 0.3
+                self.ev(e="boom", x=round(p.x), y=round(p.y), r=90, k="vapor")
+            else:  # Nuage brûlant : suit le Bioréacteur
+                z = Ent()
+                m_ = p.t("b3m")
+                self.zones[z.id] = {"id": z.id, "k": "steamzone", "x": p.x, "y": p.y, "r": 240 * (1 + 0.15 * m_), "until": now + 6,
+                                    "pw": 22 * pw * k, "owner": p.id, "follow": p.id, "next": now}
+                p.pressure = min(100, p.pressure + 30)
+        elif cls == "manager":
+            if i == 1:  # Ravitaillement
+                for u in self.units.values():
+                    if u["owner"] == p.id:
+                        self.heal_unit(u, u["max"] * 0.4 * k, p.id)
+                for q in self.players.values():
+                    if q.ok() and dist(q.x, q.y, p.x, p.y) < 400:
+                        self.heal_player(q, q.max_hp() * 0.15 * k, p.id)
+                self.ev(e="fx", k="groupheal", x=round(p.x), y=round(p.y), r=400)
+            elif i == 2:  # Frappe d'artillerie
+                tx, ty = clamp_target(1400)
+                for j in range(6 + 2 * p.t("b2m")):
+                    self.lob(p.x, p.y, tx + random.uniform(-170, 170), ty + random.uniform(-130, 130), 1.0 + j * 0.12, 45 * pw * k, 110, "p", "grenade", p.id)
+            else:  # Renforts
+                for j in range(3 + p.t("b3m")):
+                    self.spawn_unit(p, "rifle")
+                    u = max(self.units.values(), key=lambda u_: u_["id"])
+                    u["x"], u["y"] = p.x + random.uniform(-90, 90), p.y + random.uniform(-90, 90)
+                    u["hp"] = u["max"] = u["max"] * k
+                    u["dmg"] *= k
+                    u["temp_until"] = now + 25
+                    u["order"] = ("amove", p.x, p.y)
+                self.ev(e="fx", k="rally", x=round(p.x), y=round(p.y), r=200)
         return True
 
     # ------------------------------------------------------------------ nouvelles classes
@@ -3300,7 +3454,23 @@ class Game:
                     tx, ty = clamp_target(520)
                     self.lob(p.x, p.y, tx, ty, 0.5, 18 * pw * pot * p.evo("R"), 90, "p", "flaskall", p.id)
                     return True
-                p.flask = (p.flask + 1) % 3
+                # Détonateur : vos flaques autour du curseur explosent selon leur couleur
+                tx, ty = clamp_target(600)
+                R = 260 * (1 + 0.15 * p.t("r0p"))
+                mine = [u for u in self.puddles if u["owner"] == p.id and dist(u["x"], u["y"], tx, ty) < R]
+                if not mine:
+                    return False
+                for u in mine:
+                    self.puddles.remove(u)
+                    c = u["color"]
+                    self.aoe(u["x"], u["y"], 120, 30 * pw * pot, p.id, stun=0.8 if c == 1 else 0)
+                    if c == 0:
+                        self.add_fire(u["x"], u["y"], 16 * pw * pot, p.id, force=True, dur=3)
+                    elif c == 2:
+                        for l in self.lg.near(u["x"], u["y"], 160):
+                            if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, u["x"], u["y"]) < 120 + l.r:
+                                l.vuln_until, l.vuln_mul = now + 4, max(l.vuln_mul if l.vuln_until > now else 1, 1.25)
+                    self.ev(e="boom", x=round(u["x"]), y=round(u["y"]), r=120, k=f"flask{c}")
                 return True
             if slot == 2:
                 p.catalyst = True
@@ -3368,17 +3538,32 @@ class Game:
                 self.ev(e="boom", x=round(best.x), y=round(best.y), r=80, k="clone")
                 return True
         if cls == "pharma":
+            if slot in (0, 2, 4):  # aide à la visée : la fléchette se cale sur l'allié le plus proche de la visée
+                best, bd = None, 0.2
+                for q in self.players.values():
+                    if q is not p and q.ok():
+                        d_ = dist(q.x, q.y, p.x, p.y)
+                        if 40 < d_ < 900:
+                            da_ = abs(angdiff(math.atan2(q.y - oy, q.x - ox), ga))
+                            if da_ < bd:
+                                best, bd = q, da_
+                if best:
+                    ga = math.atan2(best.y - oy, best.x - ox)
             if slot == 0:
-                pr = self.fire(ox, oy, ga, 1050, 0.8, 9 * pw, "p", "dart", p.id, r=10)
+                pr = self.fire(ox, oy, ga, 1050, 0.8, 13 * pw, "p", "dart", p.id, r=10)
                 pr.buff = p.product
                 if p.evo("L"):  # Fléchettes dispersantes
                     pr.evo, pr.spread = "disperse", 170 * p.evo("L") ** 0.5
                 return True
-            if slot == 1:
-                p.product = (p.product + 1) % 3
-                if p.evo("R") and now >= p.mist_cd:  # Labo portatif : nuage du nouveau produit autour de soi
-                    p.mist_cd = now + 6 / p.evo("R")
-                    self.lob(p.x, p.y, p.x, p.y, 0.15, 0, 220, "p", f"pcloud{p.product}", p.id)
+            if slot == 1:  # Pulvérisateur : cône qui applique le produit aux alliés touchés (sans overdose)
+                rng = 240 * (1 + 0.15 * p.t("r0p"))
+                for q in self.players.values():
+                    if q is not p and q.ok() and dist(q.x, q.y, p.x, p.y) < rng and abs(angdiff(math.atan2(q.y - p.y, q.x - p.x), a)) < 0.6:
+                        self.apply_product(q, p.product, p.id, safe=True)
+                for u in self.units_near(p.x, p.y, rng):
+                    if abs(angdiff(math.atan2(u["y"] - p.y, u["x"] - p.x), a)) < 0.6:
+                        self.apply_product_unit(u, p.product, p.id)
+                self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=round(rng), w=0.6, k=f"spray{p.product}")
                 return True
             if slot == 2:
                 pr = self.fire(ox, oy, ga, 1050, 0.9, 0, "p", "antidote", p.id, r=12)
@@ -3442,8 +3627,20 @@ class Game:
         return False
 
     def special(self, p):
-        """touche F : capacité spéciale de classe (détonation des charges du Pyrotechnicien)"""
+        """touche F : capacité spéciale de classe (détonation des charges du Pyrotechnicien, produit du Pharmacologue,
+        couleur de fiole de l'Alchimiste)"""
         if not p.ok() or p.frozen():
+            return
+        now = self.time
+        if p.cls == "pharma":
+            p.product = (p.product + 1) % 3
+            if p.evo("R") and now >= p.mist_cd:  # Labo portatif : nuage du nouveau produit autour de soi
+                p.mist_cd = now + 6 / p.evo("R")
+                self.lob(p.x, p.y, p.x, p.y, 0.15, 0, 220, "p", f"pcloud{p.product}", p.id)
+            return
+        if p.cls == "alchemist":
+            if not p.t("evoR"):  # avec la Transmutation, la couleur change toute seule
+                p.flask = (p.flask + 1) % 3
             return
         if p.cls == "pyro":
             mine = [c for c in self.charges if c["owner"] == p.id]
@@ -3501,7 +3698,8 @@ class Game:
             if dist(other["x"], other["y"], bl["x"], bl["y"]) < 230:
                 self.detonate_barrel(other)
 
-    def apply_product(self, q, prod, src):
+    def apply_product(self, q, prod, src, safe=False):
+        """safe : pulvérisateur, nuages et dispersion ne provoquent jamais d'overdose"""
         now = self.time
         o = self.players.get(src)
         d = 1 + 0.15 * (o.t("dosage") if o else 0)
@@ -3525,10 +3723,10 @@ class Game:
             q.fx_anest = now + 4 * d
         self.ev(e="buff", id=q.id, k=f"prod{prod}", d=6)
         active = sum(1 for v in (q.fx_adren, q.fx_ster, q.fx_anest) if v > now)
-        if active >= 3 and q.fx_serum <= now:
+        if active >= 3 and q.fx_serum <= now and not safe:
             q.fx_adren = q.fx_ster = q.fx_anest = 0
             q.fx_adren_done = True
-            q.stun_until = now + 1.5
+            q.stun_until = now + 0.5
             self.ev(e="fx", k="overdose", x=round(q.x), y=round(q.y))
             self.announce(f"{q.name} fait une overdose !", "#ff9a4d")
 
@@ -4631,7 +4829,7 @@ class Game:
                             if pr.evo == "disperse":  # le produit gagne les alliés autour
                                 for o_ in self.players.values():
                                     if o_ is not q and o_.ok() and dist(o_.x, o_.y, q.x, q.y) < pr.spread:
-                                        self.apply_product(o_, pr.buff, pr.owner)
+                                        self.apply_product(o_, pr.buff, pr.owner, safe=True)
                                 self.ev(e="boom", x=round(q.x), y=round(q.y), r=round(pr.spread), k=f"pcloud{pr.buff}" if isinstance(pr.buff, int) else "small")
                             dead = True
                             break
@@ -4942,7 +5140,7 @@ class Game:
                 if k.startswith("pcloud"):  # nuage du Pharmacologue : applique le produit aux alliés
                     for q in self.players.values():
                         if q.ok() and dist(q.x, q.y, b["x"], b["y"]) < b["r"]:
-                            self.apply_product(q, int(k[-1]), b["owner"])
+                            self.apply_product(q, int(k[-1]), b["owner"], safe=True)
                     for u in self.units_near(b["x"], b["y"], b["r"]):
                         self.apply_product_unit(u, int(k[-1]), b["owner"])
                     self.ev(e="boom", x=round(b["x"]), y=round(b["y"]), r=b["r"], k=k)

@@ -35,9 +35,9 @@ const CLASS_INFO = {
   engineer: { name: 'Ingénieur', role: 'Défense', desc: 'Pose des tourelles automatiques et des mines, répare les portes et le labo. Idéal pour tenir une porte.' },
   bioreactor: { name: 'Bioréacteur', role: 'Défenseur à surchauffe', desc: 'Encaisser et frapper fait monter sa jauge de pression : au-delà de 70 % il frappe plus fort, à 100 % il surchauffe. La Purge libère toute la pression en une onde dévastatrice — à déclencher au bon moment.' },
   pyro: { name: 'Pyrotechnicien', role: 'Explosifs & feu', desc: 'Lance-flammes à réservoir qui embrase le sol touché, cocktails Molotov qui laissent une nappe de feu (même sur le chemin), barils de fluide et feux d\'artifice. Le feu se propage dans l\'herbe… et ne fait pas de différence entre amis et ennemis.' },
-  alchemist: { name: 'Alchimiste', role: 'Combos chimiques', desc: 'Lance des fioles rouges, bleues ou vertes (clic droit pour changer). Deux couleurs qui se touchent réagissent : vapeur explosive, gel collant, nuage acide… et les trois ensemble, une réaction en chaîne.' },
+  alchemist: { name: 'Alchimiste', role: 'Combos chimiques', desc: 'Lance des fioles rouges, bleues ou vertes (touche F pour changer). Deux couleurs qui se touchent réagissent : vapeur explosive, gel collant, nuage acide… et les trois ensemble, une réaction en chaîne. Son clic droit fait exploser ses flaques.' },
   geneticist: { name: 'Généticien', role: 'Marionnettiste', desc: 'Son marqueur (clic droit) rend une larve vulnérable : si elle meurt dans les 8 s, elle se relève dans votre camp et combat pour vous jusqu\'à sa mort. Il fait muter ses larves en brutes, les clone et attire l\'essaim avec des phéromones.' },
-  pharma: { name: 'Pharmacologue', role: 'Soutien à distance', desc: 'Tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant (clic droit pour changer). Deux produits = cocktail, trois = overdose ! Antidote, nuage de dispersion et sérum expérimental.' },
+  pharma: { name: 'Pharmacologue', role: 'Soutien à distance', desc: 'Tire des fléchettes de produits sur ses alliés : adrénaline, stéroïde ou anesthésiant (touche F pour changer). Son pulvérisateur (clic droit) arrose tous les alliés devant lui. Deux produits = cocktail, trois = overdose ! Antidote, nuage de dispersion et sérum expérimental.' },
   manager: { name: 'Gérant de laboratoire', role: 'Commandement (unique)', desc: 'Un seul joueur peut le prendre. Assis à son bureau (E), il passe en vue stratégique : il produit des soldats (points de recherche), les sélectionne et leur donne des ordres. Ses talents débloquent de nouveaux types de soldats et augmentent leur nombre.' },
   radio: { name: 'Radiologue', role: 'Émetteurs tactiques', desc: 'Pose jusqu\'à 3 émetteurs qui amplifient les dégâts, protègent les alliés ou brouillent les larves et les tours. Trois émetteurs en triangle doublent l\'effet à l\'intérieur. Surcharge pour un pic de puissance.' },
 };
@@ -743,7 +743,7 @@ function renderBuffs(fl, prod = -1) {
   if (key === buffKey) return;
   buffKey = key;
   const pr = PRODUCTS[prod];
-  $('buffs').innerHTML = (pr ? `<div class="buff prod" style="border-color:${pr[2]};box-shadow:0 0 8px ${pr[2]}"><img src="assets/img/${pr[0]}.png"><span class="pdot" style="background:${pr[2]}"></span><div class="btip"><b style="color:${pr[2]}">Produit chargé : ${esc(pr[1])}</b><br>Votre prochaine fléchette l’injecte à l’allié touché (${esc(pr[3])}). Clic droit pour changer.</div></div>` : '') +
+  $('buffs').innerHTML = (pr ? `<div class="buff prod" style="border-color:${pr[2]};box-shadow:0 0 8px ${pr[2]}"><img src="assets/img/${pr[0]}.png"><span class="pdot" style="background:${pr[2]}"></span><div class="btip"><b style="color:${pr[2]}">Produit chargé : ${esc(pr[1])}</b><br>Votre prochaine fléchette l’injecte à l’allié touché (${esc(pr[3])}). Touche F pour changer.</div></div>` : '') +
     BUFFS.filter((b) => fl & b[0]).map(([, ic, nm, ds, bad]) =>
     `<div class="buff${bad ? ' bad' : ''}"><img src="assets/img/${ic}.png" onerror="this.style.visibility='hidden'"><div class="btip"><b>${esc(nm)}</b><br>${esc(ds)}</div></div>`).join('');
 }
@@ -758,8 +758,8 @@ function updateMeHud() {
         const f = v % 1000, dry = v >= 1000, c = dry ? '#ff3c3c' : f < 30 ? '#ff9a4d' : '#ffc84d';
         return `Combustible <span class="fuelbar"><i style="width:${f}%;background:${c}"></i></span> <b style="color:${c}">${f}%</b>${dry ? ' · À SEC' : ''}`;
       },
-      alchemist: () => `Fiole : <b style="color:${['#ff5d4d', '#4d9bff', '#5dd65d'][v]}">${['ROUGE', 'BLEUE', 'VERTE'][v]}</b> (clic droit pour changer)`,
-      pharma: () => `Produit : <b style="color:${['#ff6b6b', '#5aa0ff', '#7dff8a'][v]}">${['Adrénaline', 'Stéroïde', 'Anesthésiant'][v]}</b> (clic droit pour changer)`,
+      alchemist: () => `Fiole : <b style="color:${['#ff5d4d', '#4d9bff', '#5dd65d'][v]}">${['ROUGE', 'BLEUE', 'VERTE'][v]}</b> (touche F pour changer)`,
+      pharma: () => `Produit : <b style="color:${['#ff6b6b', '#5aa0ff', '#7dff8a'][v]}">${['Adrénaline', 'Stéroïde', 'Anesthésiant'][v]}</b> (touche F pour changer)`,
       radio: () => `Mode des émetteurs : <b style="color:${['#ff6b6b', '#5aa0ff', '#e6e678'][v]}">${['Amplification', 'Protection', 'Brouillage'][v]}</b>`,
       geneticist: () => `Larves converties : <b style="color:#7dff8a">${(m.conv || [0, 3])[0]} / ${(m.conv || [0, 3])[1]}</b> · une larve marquée (clic droit) qui meurt dans les 8 s rejoint votre camp`,
     }[cls];
