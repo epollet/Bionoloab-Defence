@@ -551,6 +551,7 @@ function handleEvent(e) {
   }
 }
 function nearCam(x, y, r) { return Math.hypot(x - S.cam.x, y - S.cam.y) < r; }
+const CONE_COL = { cryo: '#bff4ff', fire: '#ff8a2e', water: '#1f7fd8', spray0: '#ff6b6b', spray1: '#5aa0ff', spray2: '#7dff8a', xray: '#c8f7ff' };
 function burst(x, y, c, n, sp) {
   const now = performance.now();
   if (LOWQ) n = Math.max(1, Math.round(n * (MINQ ? 0.25 : 0.5)));
@@ -1821,6 +1822,31 @@ function render(now) {
       if (!LOWQ && Math.random() < 0.5) burst(x + (Math.random() - .5) * r, y - Math.random() * H, '#ff9a3c', 1, 120);
       continue;
     }
+    if (k === 'iv') { // perfusion : anneau vert qui pulse autour de l'allié relié, croix qui montent
+      const ph = (now / 700) % 1;
+      ctx.strokeStyle = `rgba(125,255,138,${0.8 - 0.6 * ph})`; ctx.lineWidth = 3;
+      ctx.beginPath(); ctx.ellipse(x, y, 26 + 24 * ph, (26 + 24 * ph) * 0.6, 0, 0, 7); ctx.stroke();
+      ctx.fillStyle = '#7dff8a';
+      for (let i = 0; i < 2; i++) { const t_ = (now / 900 + i / 2) % 1; ctx.globalAlpha = 1 - t_; ctx.fillRect(x - 12 + i * 24 - 2, y - 40 - t_ * 30 - 7, 4, 14); ctx.fillRect(x - 12 + i * 24 - 7, y - 40 - t_ * 30 - 2, 14, 4); }
+      ctx.globalAlpha = 1;
+      continue;
+    }
+    if (k === 'laugh') { // gaz hilarant : nuage rose qui ondule
+      const gl = ctx.createRadialGradient(x, y, 0, x, y, r);
+      gl.addColorStop(0, 'rgba(255,140,220,.34)'); gl.addColorStop(0.7, 'rgba(220,120,255,.18)'); gl.addColorStop(1, 'rgba(220,120,255,0)');
+      ctx.fillStyle = gl; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, 0, 0, 7); ctx.fill();
+      for (let i = 0; i < (LOWQ ? 3 : 6); i++) { const an_ = now / 900 + i * 1.05, rr = r * (0.3 + 0.12 * (i % 3));
+        ctx.fillStyle = 'rgba(255,170,235,.35)'; ctx.beginPath(); ctx.arc(x + Math.cos(an_) * rr, y + Math.sin(an_) * rr * 0.7, r * 0.18, 0, 7); ctx.fill(); }
+      continue;
+    }
+    if (k === 'steamzone') { // nuage brûlant du Bioréacteur : vapeur blanche et rougeoyante
+      const gs = ctx.createRadialGradient(x, y, r * 0.2, x, y, r);
+      gs.addColorStop(0, 'rgba(255,240,230,.30)'); gs.addColorStop(0.75, 'rgba(255,170,130,.16)'); gs.addColorStop(1, 'rgba(255,170,130,0)');
+      ctx.fillStyle = gs; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, 0, 0, 7); ctx.fill();
+      for (let i = 0; i < (LOWQ ? 4 : 9); i++) { const t_ = (now / 1400 + i / 9) % 1, an_ = i * 2.4;
+        ctx.fillStyle = `rgba(250,250,250,${0.35 * (1 - t_)})`; ctx.beginPath(); ctx.arc(x + Math.cos(an_) * r * 0.6, y + Math.sin(an_) * r * 0.45 - t_ * 40, 18 + 20 * t_, 0, 7); ctx.fill(); }
+      continue;
+    }
     if (k === 'adren') { // champ d'adrénaline : anneau orange qui suit le Biomédic
       ctx.fillStyle = 'rgba(255,150,60,.08)'; ctx.beginPath(); ctx.ellipse(x, y, r, r * 0.75, 0, 0, 7); ctx.fill();
       ctx.strokeStyle = 'rgba(255,160,70,.75)'; ctx.lineWidth = 3; ctx.setLineDash([16, 10]); ctx.lineDashOffset = now / 30; ctx.stroke(); ctx.setLineDash([]);
@@ -2572,7 +2598,8 @@ function drawFx(now, b) {
       if (p) { x = p[1]; y = p[2]; }
       if (f.id === S.you && S.pred) { x = S.pred.x; y = S.pred.y; }
       ctx.globalAlpha = f.kind === 'water' ? 0.55 * (1 - k * k) : (f.kind === 'cryo' || f.kind === 'fire' ? 0.12 : 0.45) * (1 - k); // flammes et azote : surtout des particules
-      ctx.fillStyle = f.kind === 'cryo' ? '#bff4ff' : f.kind === 'fire' ? '#ff8a2e' : f.kind === 'water' ? '#1f7fd8' : '#f2ead2';
+      ctx.fillStyle = CONE_COL[f.kind] || '#f2ead2';
+      if (f.kind === 'xray') ctx.globalAlpha = 0.7 * (1 - k);
       if (f.kind === 'water') { // jet d'eau de la Reine : gouttes cerclées qui filent dans le cône
         const ga_ = ctx.globalAlpha; ctx.globalAlpha = 0.95 * (1 - k * k); ctx.lineWidth = 2; ctx.strokeStyle = '#0d5aa8';
         for (let i = 0; i < 34; i++) { const an_ = f.a + (((i * 37) % 34) / 17 - 1) * f.w * 0.9, rr = f.r * ((k * 1.4 + i / 34) % 1);

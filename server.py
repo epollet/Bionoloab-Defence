@@ -399,6 +399,24 @@ ALT_SKILLS = {
     "pyro": [("Mur de flammes", "trace au curseur une ligne de feu de 400 px en travers de la visée, pendant 6 s : les larves qui la franchissent brûlent.", "icon_firewall", 14, "aspd", 2),
              ("Surpression", "pendant 5 s, le réservoir ne se vide plus et le faisceau du lance-flammes est 30 % plus long et plus large.", "icon_overpressure", 18, "spd", 2),
              ("Tornade de feu", "une tornade de feu avance lentement vers le curseur pendant 6 s : elle brûle tout sur son passage, aspire les petites larves et embrase le sol.", "icon_firenado", 24, "pow", 4)],
+    "pharma": [("Perfusion", "relie-vous 6 s à l'allié le plus proche du curseur : il regagne 4 % de ses PV par seconde et ses produits ne s'épuisent pas. Le lien casse au-delà de 650 px.", "icon_iv", 14, "vit", 2),
+               ("Gaz hilarant", "nuage au curseur pendant 4 s : les larves dedans titubent (−65 % de vitesse) et se blessent entre elles.", "icon_laughgas", 16, "spd", 2),
+               ("Surdose ciblée", "grosse fléchette : la larve touchée subit un poison violent pendant 3 s ; si elle meurt pendant ce temps, elle libère un nuage de votre produit pour les alliés autour.", "icon_overdose", 18, "pow", 4)],
+    "alchemist": [("Fiole instable", "une grosse fiole qui explose 1 s après l'impact : dégâts en zone, les larves touchées sont ralenties et affaiblies (+25 % de dégâts subis) 4 s.", "icon_unstable", 12, "aspd", 2),
+                  ("Bouclier d'or", "vous et les alliés proches (rayon 380) recevez un bouclier pendant 5 s.", "icon_goldshield", 16, "vit", 2),
+                  ("Pluie acide", "un nuage d'acide de 260 px au curseur pendant 6 s : blesse et affaiblit (+25 % de dégâts subis) les larves dessous.", "icon_acidrain", 22, "pow", 4)],
+    "geneticist": [("Symbiose", "vos larves alliées proches (rayon 600) récupèrent 50 % de leurs PV ; vous gagnez un bouclier pour chacune.", "icon_symbiosis", 16, "vit", 2),
+                   ("Répulsif", "cône devant vous : repousse fortement les larves et les ralentit 2 s.", "icon_repellent", 10, "spd", 2),
+                   ("Horde génétique", "3 larves alliées surgissent près de vous et combattent pendant 15 s.", "icon_horde", 30, "pow", 4)],
+    "radio": [("Bouclier ionique", "vous et les alliés à portée de vos émetteurs recevez un bouclier pendant 5 s.", "icon_ionshield", 18, "vit", 2),
+              ("Rayon X", "rayon de 900 px vers le curseur : traverse tout, blesse et affaiblit (+30 % de dégâts subis) 4 s.", "icon_xray", 9, "aspd", 2),
+              ("Tempête électromagnétique", "pendant 4 s, chacun de vos émetteurs foudroie les deux larves les plus proches toutes les 0,5 s.", "icon_emstorm", 26, "pow", 4)],
+    "bioreactor": [("Soupape", "vide la pression pour vous soigner : jusqu'à 40 % de vos PV à pression maximale.", "icon_valve", 10, "vit", 2),
+                   ("Charge thermique", "bond vers le curseur qui blesse et repousse les larves traversées ; onde de vapeur à l'arrivée.", "icon_thermal", 9, "spd", 2),
+                   ("Nuage brûlant", "6 s de vapeur brûlante autour de vous (rayon 240) : blesse et ralentit les larves ; la pression monte de 30.", "icon_steamzone", 20, "pow", 4)],
+    "manager": [("Ravitaillement", "soigne tous vos soldats de 40 % et les joueurs proches (rayon 400) de 15 %.", "icon_resupply", 18, "vit", 2),
+                ("Frappe d'artillerie", "6 obus s'abattent au curseur après 1 s.", "icon_artillery", 20, "aspd", 2),
+                ("Renforts", "3 défenseurs temporaires sont parachutés près de vous pour 25 s.", "icon_reinforce", 35, "pow", 4)],
 }
 # clic droit au choix (classes de départ) : (nom, description, icône, recharge)
 ALT_RMB = {
@@ -407,6 +425,12 @@ ALT_RMB = {
     "healer": ("Grenade de poison", "lancée au curseur : empoisonne les larves touchées (dégâts pendant 4 s) et les ralentit ; laisse un nuage toxique 3 s. Recharge 7 s.", "icon_poisonnade", 7),
     "cryo": ("Lance de glace", "traverse 4 larves (34 dégâts) et les ralentit fortement 1,5 s. Recharge 4 s.", "icon_icelance", 4),
     "engineer": ("Grenade à clous", "explose au curseur (30 dégâts) et projette 14 clous tout autour (12 dégâts). Recharge 7 s.", "icon_nailbomb", 7),
+    "pharma": ("Fléchette sédative", "traverse 2 larves : elles sont ralenties de 70 % et empoisonnées pendant 3 s. Recharge 5 s.", "icon_sedative", 5),
+    "alchemist": ("Élixir de soin", "fiole lancée au curseur : soigne de 25 % les alliés touchés et laisse une flaque dorée qui soigne 4 s. Recharge 8 s.", "icon_elixir", 8),
+    "geneticist": ("Virus mutagène", "la larve touchée explose 3 s plus tard (ou à sa mort) et blesse les larves autour d'elle. Recharge 6 s.", "icon_virus", 6),
+    "radio": ("Grenade à impulsion", "explose au curseur : étourdit 1 s et blesse les larves dans la zone. Recharge 7 s.", "icon_empgrenade", 7),
+    "bioreactor": ("Jet de vapeur", "cône long et étroit (380 px) qui blesse, repousse et fait monter la pression. Recharge 4 s.", "icon_steamjet", 4),
+    "manager": ("Ordre d'assaut", "tous vos soldats foncent vers le curseur, avec +40 % de dégâts et de vitesse pendant 6 s. Recharge 10 s.", "icon_assault", 10),
     "pyro": ("Fusée éclairante", "tirée au curseur : éclaire une large zone pendant 8 s (toute l'équipe y voit, même derrière les murs) ; les larves qui s'y trouvent subissent +25 % de dégâts de feu. Recharge 9 s.", "icon_flare", 9),
 }
 SECTIONS = [("tech", "Techniques"), ("pow", "Puissance"), ("end", "Endurance"), ("cad", "Cadence, recharge & vue")]
@@ -439,6 +463,12 @@ ALT_UPG_DESC = {
     "cryo": ["Dégâts des stalagmites : +25 / 50 / 75 %.", "Vitesse (donc distance) de la glissade : +10 / 20 / 30 %.", "Dégâts de la comète : +25 / 50 / 75 %."],
     "engineer": ["Barricade : solidité +25 / 50 / 75 %, durée 14 s → 15,7 / 17,1 / 18,5 s.", "Dégâts de la charge de démolition : +25 / 50 / 75 %.", "Méga-tourelle : PV et dégâts +25 / 50 / 75 %."],
     "pyro": ["Mur de flammes : dégâts +25 / 50 / 75 %, durée 6 s → 7 / 8 / 9 s.", "Surpression : durée 5 s → 6 / 7 / 8 s.", "Dégâts de la tornade de feu : +25 / 50 / 75 %."],
+    "pharma": ["Perfusion : soin +25 / 50 / 75 %, durée 6 s → 7 / 8 / 9 s.", "Gaz hilarant : dégâts entre larves +25 / 50 / 75 %, durée 4 s → 5 / 6 / 7 s.", "Poison de la surdose : +25 / 50 / 75 %."],
+    "alchemist": ["Dégâts de la fiole instable : +25 / 50 / 75 %.", "Bouclier d'or : +25 / 50 / 75 %.", "Dégâts de la pluie acide : +25 / 50 / 75 %."],
+    "geneticist": ["Symbiose : bouclier par larve +25 / 50 / 75 %.", "Répulsif : portée +15 / 30 / 45 %.", "Horde génétique : PV et dégâts des larves +25 / 50 / 75 %."],
+    "radio": ["Bouclier ionique : +25 / 50 / 75 %.", "Dégâts du rayon X : +25 / 50 / 75 %.", "Dégâts de la tempête : +25 / 50 / 75 %."],
+    "bioreactor": ["Soin de la soupape : +25 / 50 / 75 %.", "Charge thermique : dégâts +25 / 50 / 75 %, distance +10 / 20 / 30 %.", "Dégâts du nuage brûlant : +25 / 50 / 75 %."],
+    "manager": ["Soin du ravitaillement : +25 / 50 / 75 %.", "Dégâts de l'artillerie : +25 / 50 / 75 %.", "Renforts : PV et dégâts +25 / 50 / 75 %."],
 }
 
 
@@ -545,7 +575,7 @@ HEALER_DESC = {
 # Surcharge) avec Vitalité, le talent de classe (Hypothermie / Logistique), Récupération, Robustesse, Célérité ; à
 # droite, les dégâts (Lance de glace, Glissade, Comète de glace ; Grenade à clous, Charge de démolition, Méga-tourelle)
 # avec Puissance, Cadence, Précision et l'évolution du clic gauche.
-SAME_AS_HEALER = ("cryo", "engineer", "pyro")
+SAME_AS_HEALER = ("cryo", "engineer", "pyro", "pharma", "alchemist", "geneticist", "radio", "bioreactor", "manager")
 # Pyrotechnicien : textes propres des améliorations et maîtrises de ses sorts au choix
 PYRO_DESC = {
     "r1p": (3, "Par rang : la fusée éclaire 2 s de plus (8 → 10 / 12 / 14 s) et −6 % de recharge."),
@@ -553,6 +583,40 @@ PYRO_DESC = {
     "b1m": (3, "Par rang : mur 25 % plus long, il ralentit les larves qui le traversent (−30 / 40 / 50 %), +15 % de dégâts et −8 % de recharge."),
     "b2m": (3, "Pendant la surpression, le jet traverse : il porte 30 % plus loin par rang en ligne droite, blesse tout sur la ligne et l'embrase. −8 % de recharge par rang."),
     "b3m": (3, "Par rang : tornade 15 % plus grosse (elle aspire de plus loin), +15 % de dégâts et −8 % de recharge."),
+}
+# textes propres des améliorations et maîtrises (classes à l'arbre fait à la main)
+TREE_DESC = {
+    "pyro": PYRO_DESC,
+    "pharma": {
+        "r0p": (3, "Par rang : pulvérisateur 15 % plus long et −6 % de recharge."),
+        "r1m": (5, "Par rang : la fléchette traverse une larve de plus, +12 % de puissance et −5 % de recharge."),
+        "b1m": (3, "Par rang : +15 % de soin, le lien tient 150 px plus loin et −8 % de recharge."),
+        "b2m": (3, "Par rang : nuage 15 % plus grand et −8 % de recharge."),
+        "b3m": (3, "Par rang : nuage de la larve morte 20 % plus grand, +15 % de poison et −8 % de recharge."),
+    },
+    "alchemist": {
+        "r0p": (3, "Par rang : rayon du détonateur +15 % et −6 % de recharge."),
+        "r1m": (5, "Par rang : flaque dorée 1 s de plus, +12 % de soin et −5 % de recharge."),
+        "b2m": (3, "Par rang : rayon +15 %, le bouclier dure 1 s de plus et −8 % de recharge."),
+        "b3m": (3, "Par rang : nuage 15 % plus grand, 1 s de plus et −8 % de recharge."),
+    },
+    "geneticist": {
+        "r1m": (5, "Par rang : explosion 12 % plus forte et plus large, −5 % de recharge."),
+        "b3m": (3, "Par rang : une larve de plus dans la horde, et −8 % de recharge."),
+    },
+    "radio": {
+        "r1m": (5, "Par rang : zone 10 % plus grande, +12 % de dégâts et −5 % de recharge."),
+        "b3m": (3, "Par rang : la tempête dure 1 s de plus et touche une larve de plus par émetteur ; −8 % de recharge."),
+    },
+    "bioreactor": {
+        "r1m": (5, "Par rang : jet 10 % plus long, +12 % de puissance et −5 % de recharge."),
+        "b3m": (3, "Par rang : rayon +15 %, +15 % de dégâts et −8 % de recharge."),
+    },
+    "manager": {
+        "r1m": (5, "Par rang : le bonus de l'assaut dure 1 s de plus, et −5 % de recharge."),
+        "b2m": (3, "Par rang : 2 obus de plus et −8 % de recharge."),
+        "b3m": (3, "Par rang : un défenseur de plus et −8 % de recharge."),
+    },
 }
 
 
@@ -572,8 +636,8 @@ def talent_tree(cls):
                     td["mir"] = True
             if cls == "healer" and td["id"] in HEALER_DESC:
                 td["max"], td["desc"] = HEALER_DESC[td["id"]]
-            if cls == "pyro" and td["id"] in PYRO_DESC:
-                td["max"], td["desc"] = PYRO_DESC[td["id"]]
+            if td["id"] in TREE_DESC.get(cls, {}):
+                td["max"], td["desc"] = TREE_DESC[cls][td["id"]]
             if cls == "pyro" and td["id"] == "l0p":
                 td["desc"] += " Le faisceau de feu est aussi 12 % plus long et plus large par rang."
         return t
@@ -1929,6 +1993,9 @@ class Player(Ent):
         self.fuel = 100.0        # Pyrotechnicien : réservoir du lance-flammes
         self.fuel_lock = False   # réservoir vidé : on attend qu'il remonte avant de rallumer
         self.overp_until = 0     # Surpression : réservoir infini, faisceau plus grand
+        self.iv_target, self.iv_until, self.iv_k = None, 0, 1.0  # Perfusion (Pharmacologue)
+        self.storm_until, self.storm_k = 0, 0  # Tempête électromagnétique (Radiologue)
+        self.thermal_at = 0      # Charge thermique (Bioréacteur) : onde à l'arrivée
         self.flask = 0           # Alchimiste : 0 rouge, 1 bleu, 2 vert
         self.catalyst = False
         self.magnum_until = 0
@@ -2092,6 +2159,8 @@ class Larva(Ent):
         self.poison_acc, self.poison_tick = 0, 0  # dégâts de poison cumulés depuis le dernier chiffre affiché
         self.sick_until, self.sick_by = 0, None  # Épidémie
         self.flare_until = 0  # sous une fusée éclairante : +25 % de dégâts de feu
+        self.odose_until, self.odose_by = 0, None  # Surdose ciblée (Pharmacologue)
+        self.virus_by = None  # Virus mutagène (Généticien)
         self.frozen_until = 0
         self.taunt = None
         self.taunt_until = 0
@@ -2172,7 +2241,8 @@ class Game:
         self.credits = 100
         self.credits_saved = None  # cheat argent infini : solde réel mis de côté
         self.fires, self.barrels, self.charges, self.puddles, self.rzones, self.lures = [], [], [], [], [], []
-        self.pulses, self.poisoned, self.epi_queue = [], set(), []  # Soin de groupe en plusieurs impulsions ; larves empoisonnées
+        self.pulses, self.poisoned, self.epi_queue = [], set(), []
+        self.odose_queue, self.virus, self.virus_q = [], [], []  # Surdose ciblée ; virus en incubation (id, échéance, auteur, dégâts)  # Soin de groupe en plusieurs impulsions ; larves empoisonnées
         self.units = {}
         self.armory = {"lvl": 0, "t": 0, "dur": 1}  # niveau du centre d'armement, construction en cours (t = temps restant)
         self.n_allied = 0
@@ -2452,6 +2522,10 @@ class Game:
             self.ev(e="die", x=round(l.x), y=round(l.y), k=l.kind, a=round(l.a, 1))
             if l.sick_until > self.time:  # Épidémie : explose (traité au pas suivant, sans récursion)
                 self.epi_queue.append((l.x, l.y, l.sick_by))
+            if l.odose_until > self.time:  # Surdose ciblée : nuage du produit pour les alliés
+                self.odose_queue.append((l.x, l.y, l.odose_by))
+            if l.virus_by is not None:  # Virus mutagène : explose tout de suite
+                self.virus_pop(l.id, l.x, l.y)
             if l.ally_until:  # une larve alliée qui meurt ne rapporte rien
                 return
             self.add_threat(l.tp)
@@ -2974,6 +3048,45 @@ class Game:
             tx, ty = clamp_target(480)
             b = self.lob(p.x, p.y, tx, ty, 0.6, 30 * pw, 100, "p", "grenade", p.id)
             b["nails"] = 12 * pw
+        elif cls == "pharma":  # Fléchette sédative
+            pr = self.fire(ox, oy, ga, 1000, 0.8, 10 * pw, "p", "dart", p.id, r=10, pierce=2 + p.t("r1m"))
+            pr.evo, pr.spread = "sedate", 6 * pw
+        elif cls == "alchemist":  # Élixir de soin
+            tx, ty = clamp_target(520)
+            for q in self.players.values():
+                if q.ok() and dist(q.x, q.y, tx, ty) < 150:
+                    self.heal_player(q, q.max_hp() * 0.25, p.id)
+            for u in self.units_near(tx, ty, 150):
+                self.heal_unit(u, u["max"] * 0.25, p.id)
+            z = Ent()
+            self.zones[z.id] = {"id": z.id, "k": "heal", "x": tx, "y": ty, "r": 140, "until": now + 4 + p.t("r1m"), "pw": 12 * p.heal_power(), "owner": p.id}
+            self.ev(e="boom", x=round(tx), y=round(ty), r=140, k="flaskall")
+        elif cls == "geneticist":  # Virus mutagène
+            pr = self.fire(ox, oy, ga, 820, 0.85, 8 * pw, "p", "syringe", p.id, r=10)
+            pr.evo, pr.spread = "virus", 45 * pw * (1 + 0.12 * p.t("r1m"))
+        elif cls == "radio":  # Grenade à impulsion
+            tx, ty = clamp_target(520)
+            self.lob(p.x, p.y, tx, ty, 0.5, 25 * pw, 160 * (1 + 0.1 * p.t("r1m")), "p", "grenade", p.id, stun=1.0)
+        elif cls == "bioreactor":  # Jet de vapeur
+            rng, wd = 380 * (1 + 0.1 * p.t("r1m")), 0.22
+            for l in list(self.lg.near(p.x, p.y, rng + 40)):
+                if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, p.x, p.y) < rng + l.r and abs(angdiff(math.atan2(l.y - p.y, l.x - p.x), a)) < wd:
+                    self.hurt_larva(l, 25 * pw, p.id)
+                    if l.id in self.larvae and l.kind != "mutant_brute":
+                        l.x += math.cos(a) * 80
+                        l.y += math.sin(a) * 80
+            p.pressure = min(100, p.pressure + 8 * (1 - 0.15 * p.t("ventil")))
+            self.ev(e="cone", id=p.id, x=round(p.x), y=round(p.y), a=round(a, 2), r=round(rng), w=wd, k="steam")
+        elif cls == "manager":  # Ordre d'assaut
+            tx, ty = clamp_target(1600)
+            d_ = 6 + p.t("r1m")
+            for u in self.units.values():
+                if u["owner"] == p.id and not u.get("garrison"):
+                    u["order"], u["hold"] = ("amove", tx, ty), False
+                    u["path"] = self.full_route(u["x"], u["y"], tx, ty)
+                    u["ster_until"] = u["adren_until"] = now + d_
+            self.ev(e="ping", id=p.id, x=round(tx), y=round(ty), k="go")
+            self.ev(e="fx", k="rally", x=round(p.x), y=round(p.y), r=200)
         elif cls == "pyro":  # Fusée éclairante (deux avec la maîtrise)
             tx, ty = clamp_target(720)
             m_ = p.t("r1m")
@@ -3770,6 +3883,22 @@ class Game:
         """effets continus des nouvelles classes"""
         tick = int(now * 4) != int((now - dt) * 4)  # 4 fois par seconde
         for p in self.players.values():
+            if p.cls == "radio" and p.storm_until > now and tick and int(now * 2) != int((now - dt) * 2):  # Tempête électromagnétique
+                for (ex, ey) in p.emitters:
+                    near = sorted((l for l in self.lg.near(ex, ey, 360) if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, ex, ey) < 350),
+                                  key=lambda l: dist(l.x, l.y, ex, ey))[:2 + p.t("b3m")]
+                    for l in near:
+                        self.hurt_larva(l, p.storm_k, p.id)
+                        self.ev(e="boom", x=round(l.x), y=round(l.y), r=40, k="chain")
+            if p.cls == "bioreactor" and p.thermal_at and now >= p.thermal_at:  # Charge thermique : onde à l'arrivée
+                p.thermal_at = 0
+                pw_ = p.power() * p.apm(2)
+                self.aoe(p.x, p.y, 150, 30 * pw_, p.id)
+                for l in self.lg.near(p.x, p.y, 190):
+                    d_ = dist(l.x, l.y, p.x, p.y)
+                    if l.id in self.larvae and not l.ally_until and 0 < d_ < 150 + l.r and l.kind != "mutant_brute":
+                        l.x, l.y = self.col.push(l.x + (l.x - p.x) / d_ * 80, l.y + (l.y - p.y) / d_ * 80, l.r)
+                self.ev(e="boom", x=round(p.x), y=round(p.y), r=150, k="purge")
             if p.cls == "pyro":  # le réservoir se remplit quand on ne tire plus
                 if now - p.last_fire_t > PYRO_REFILL_DELAY and p.fuel < 100:
                     p.fuel = min(100.0, p.fuel + PYRO_REFILL * dt)
@@ -4145,6 +4274,10 @@ class Game:
             self.ev(e="boom", x=round(u["x"]), y=round(u["y"]), r=50, k="small")
 
     def update_units(self, dt, now):
+        # renforts temporaires du Gérant : repartent à l'échéance
+        for u in [u for u in self.units.values() if u.get("temp_until") and u["temp_until"] < now]:
+            del self.units[u["id"]]
+            self.ev(e="fx", k="build", x=round(u["x"]), y=round(u["y"]))
         # production
         for p in self.players.values():
             if p.cls != "manager" or not p.queue:
@@ -5121,6 +5254,16 @@ class Game:
                 l.vuln_until, l.vuln_mul = now + 3, 1.2
         elif pr.evo == "incend":  # Balles incendiaires
             self.add_fire(l.x, l.y, pr.spread, pr.owner, force=True, dur=2.0)
+        elif pr.evo == "sedate":  # Fléchette sédative
+            self.slow(l, 0.3, 3.0, pr.owner)
+            self.poison(l, pr.spread, 3, pr.owner)
+        elif pr.evo == "odose":  # Surdose ciblée
+            self.poison(l, pr.spread, 3, pr.owner)
+            l.odose_until, l.odose_by = now + 3.2, pr.owner
+        elif pr.evo == "virus":  # Virus mutagène : explose 3 s plus tard (ou à sa mort)
+            self.virus.append((l.id, now + 3, pr.owner, pr.spread))
+            l.virus_by = pr.owner
+            self.ev(e="fx", k="mark", x=round(l.x), y=round(l.y))
         elif pr.evo == "cmd":  # Fusil de commandement
             if not (l.vuln_until > now and l.vuln_mul >= 1.3):
                 l.vuln_until, l.vuln_mul = now + 4, 1.3
@@ -5147,6 +5290,11 @@ class Game:
                     continue
                 self.aoe(b["x"], b["y"], b["r"], b["dmg"], b["owner"], stun=b["stun"], team=b["team"])
                 self.ev(e="boom", x=round(b["x"]), y=round(b["y"]), r=b["r"], k=k)
+                if b.get("vulnslow"):  # Fiole instable : ralentit et affaiblit
+                    for l in self.lg.near(b["x"], b["y"], b["r"] + 40):
+                        if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, b["x"], b["y"]) < b["r"] + l.r:
+                            self.slow(l, 0.55, 4, b["owner"])
+                            l.vuln_until, l.vuln_mul = now + 4, max(l.vuln_mul if l.vuln_until > now else 1, 1.25)
                 if b.get("poison"):  # Grenade de poison : poison et ralentissement, nuage toxique 3 s
                     for l in self.lg.near(b["x"], b["y"], b["r"] + 40):
                         if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, b["x"], b["y"]) < b["r"] + l.r:
@@ -5571,7 +5719,36 @@ class Game:
         l.poison_until = max(l.poison_until, now + dur)
         self.poisoned.add(l.id)
 
+    def virus_pop(self, lid, x, y):
+        """Virus mutagène : explosion (à l'échéance ou à la mort de la larve)"""
+        for v in [v for v in self.virus if v[0] == lid]:
+            self.virus.remove(v)
+            o = self.players.get(v[2])
+            R = 140 * (1 + 0.12 * (o.t("r1m") if o else 0))
+            self.virus_q.append((x, y, R, v[3], v[2]))
+
     def update_misc(self, dt, now):
+        # Virus mutagène : incubations terminées, puis explosions en attente
+        if self.virus:
+            for v in [v for v in self.virus if v[1] <= now]:
+                l = self.larvae.get(v[0])
+                if l:
+                    l.virus_by = None
+                    self.virus_pop(v[0], l.x, l.y)
+                else:
+                    self.virus.remove(v)
+        if self.virus_q:
+            q_, self.virus_q = self.virus_q, []
+            for (x_, y_, R, d_, oid) in q_:
+                self.aoe(x_, y_, R, d_, oid)
+                self.ev(e="boom", x=round(x_), y=round(y_), r=round(R), k="acidcloud")
+        # Surdose ciblée : nuage du produit chargé autour de la larve morte
+        if self.odose_queue:
+            q_, self.odose_queue = self.odose_queue, []
+            for (x_, y_, oid) in q_:
+                o = self.players.get(oid)
+                if o:
+                    self.lob(x_, y_, x_, y_, 0.1, 0, 200 * (1 + 0.2 * o.t("b3m")), "p", f"pcloud{o.product}", oid)
         # Épidémie : explosions des larves mortes malades (la contagion peut s'enchaîner)
         q_, self.epi_queue = self.epi_queue, []
         for (x_, y_, oid) in q_:
@@ -5625,12 +5802,40 @@ class Game:
             if z["until"] < now:
                 del self.zones[z["id"]]
                 continue
-            if z["k"] == "adren":  # le champ suit le Biomédic
+            if z["k"] in ("adren", "iv", "steamzone"):  # zones qui suivent un joueur
                 o = self.players.get(z["follow"])
                 if not o or not o.ok():
                     del self.zones[z["id"]]
                     continue
                 z["x"], z["y"] = o.x, o.y
+                if z["k"] == "iv":  # Perfusion : le lien casse si l'on s'éloigne
+                    src = self.players.get(z["owner"])
+                    if not src or not src.ok() or dist(src.x, src.y, o.x, o.y) > 650 + 150 * src.t("b1m"):
+                        del self.zones[z["id"]]
+                        if src:
+                            src.iv_until = 0
+                        continue
+                    h = o.max_hp() * 0.04 * src.iv_k * dt
+                    self.heal_player(o, h, src.id)
+                    for att in ("fx_adren", "fx_ster", "fx_anest"):  # les produits ne s'épuisent pas
+                        if getattr(o, att) > now:
+                            setattr(o, att, getattr(o, att) + dt)
+                elif z["k"] == "steamzone" and now >= z["next"]:  # Nuage brûlant
+                    z["next"] = now + 0.25
+                    for l in list(self.lg.near(z["x"], z["y"], z["r"] + 40)):
+                        if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, z["x"], z["y"]) < z["r"] + l.r:
+                            self.slow(l, 0.6, 0.5, z["owner"])
+                            self.hurt_larva(l, z["pw"] * 0.25, z["owner"])
+            elif z["k"] == "laugh" and now >= z["next"]:  # Gaz hilarant : les larves titubent et se blessent entre elles
+                z["next"] = now + 0.5
+                inside = [l for l in self.lg.near(z["x"], z["y"], z["r"] + 40) if l.id in self.larvae and not l.ally_until and dist(l.x, l.y, z["x"], z["y"]) < z["r"] + l.r]
+                for l in inside:
+                    self.slow(l, 0.35, 0.7, z["owner"])
+                    other = [o_ for o_ in inside if o_ is not l and dist(o_.x, o_.y, l.x, l.y) < 140]
+                    if other:
+                        tgt = random.choice(other)
+                        if tgt.id in self.larvae:
+                            self.hurt_larva(tgt, max(4, l.dmg) * 0.6 * z["pw"], z["owner"])
             elif z["k"] == "flare":  # fusée éclairante : marque les larves (+25 % de dégâts de feu)
                 for l in self.lg.near(z["x"], z["y"], z["r"] + 40):
                     if dist(l.x, l.y, z["x"], z["y"]) < z["r"] + l.r:
