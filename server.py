@@ -6122,6 +6122,10 @@ def handle_msg(writer, msg):
         if "lvl" in msg:
             for _ in range(int(msg["lvl"])):
                 GAME.level_up(p, silent=True)
+        if "tals" in msg:  # debug : talents imposés (tests des sorts sans passer par l'arbre)
+            for k_, v_ in dict(msg["tals"]).items():
+                if k_ in tree_of(p.cls):
+                    p.talents[k_] = int(v_)
         if "threat" in msg:
             GAME.threat_lvl = int(msg["threat"])
         if "armory" in msg:  # debug : devant le centre d'armement (et niveau imposé si "armory" >= 0)
